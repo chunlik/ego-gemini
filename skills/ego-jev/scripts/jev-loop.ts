@@ -1,7 +1,9 @@
-// jev-loop.ts — Jev (TypeSafe System One) decision loop for ego-browser pages.
+// jev-loop.ts — Gemini Decision 2 decision loop for ego-browser pages.
 // Runs inside `ego-browser nodejs` (Node 24, global fetch) or any modern Node.
 // No dependencies; `page` is an ego-browser Page object.
 
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { normalizeRecord, createRecorder } from "./record.ts";
 import { writeDebugReport, writeStepArtifacts } from "./debug-report.ts";
 import type { DebugStep, DebugFinal } from "./debug-report.ts";
@@ -47,9 +49,8 @@ interface SnapNode {
 export type ValueInput = string | { value: string; hint?: string };
 export type Values = Record<string, { value: string; hint: string }>;
 
-// System One asset (dreamer-ready): an image referenced by an unguessable
-// string placed in the state, instructions or criteria. Sending one requires
-// the typesafe backend and the TypeSafe-Danger-Zone-Images header.
+// Asset type retained for interface compatibility with debug-report / custom ask.
+// Direct Gemini Decision 2 backend escalates screenshot / box locate requests.
 export interface AskAsset {
   image: { format: "png" | "jpg"; data_base64: string };
 }
@@ -91,17 +92,16 @@ export type Ask = ((state: JevState, questions: Questions, assets?: AskAssets) =
   preflight?: () => Promise<PreflightResult>;
 };
 
-type Backend = "typesafe" | "gateway";
+type Backend = "gemini";
 
 export type PreflightResult =
   | { ok: true; backend: Backend | "custom" }
   | { ok: false; backend: Backend | "custom"; reason: string };
 
 export interface BackendOptions {
-  backend?: "auto" | "typesafe" | "gateway";
+  backend?: "auto" | "gemini";
   apiKey?: string;
   baseUrl?: string;
-  gatewayBaseUrl?: string;
   model?: string;
   timeout?: number;
 }
@@ -143,7 +143,7 @@ export interface TraceEntry {
   name?: string;
   valueKey?: string;
   retried?: string;
-  /** Screenshot mode: Jev's speculative locate answer and its CSS-px center (null when not visible enough). */
+  /** Screenshot mode: speculative locate answer and its CSS-px center (null when not visible enough). */
   locate?: { box: NonNullable<Answer["box"]>; confidence?: number; visible?: number; point: { x: number; y: number } | null };
 }
 
@@ -196,8 +196,8 @@ export interface RunResult {
 
 const NODE_RE = /^(\s*)([A-Za-z][\w-]*)(?:\s+"((?:[^"\\]|\\.)*)")?\s*(?:\[(.+)\])?\s*$/;
 
-// Roles Jev may target with an action. Ref'd containers (group/form/iframe)
-// stay in the tree for context but are not offered as targets.
+// Roles the decision model may target with an action. Ref'd containers
+// (group/form/iframe) stay in the tree for context but are not offered as targets.
 const ACTIONABLE = new Set([
   "anchor", "link", "button", "textbox", "searchbox", "checkbox", "radio",
   "combobox", "listbox", "option", "spinbutton", "slider", "switch", "tab",
@@ -338,7 +338,7 @@ export async function collectDomInteractives(page: Page, snapshotCss: string[] =
           if (ancestors(el).some((a) => collected.has(a))) continue; // inner node of a recorded clickable
           if (matchesSnapshot(el)) continue; // already an a11y ref candidate
           const name = nameOf(el);
-          if (name === el.tagName.toLowerCase()) continue; // bare tag: zero signal for Jev
+          if (name === el.tagName.toLowerCase()) continue; // bare tag: zero signal
           const item: DomItem = {
             idx: out.length,
             tag: el.tagName.toLowerCase(),
@@ -444,7 +444,7 @@ function elementLine(c: Pick<Candidate, "role" | "name" | "context" | "options" 
   const opts = c.options?.length
     ? ` options=[${c.options.slice(0, 8).join("|")}${c.options.length > 8 ? `|+${c.options.length - 8}` : ""}]`
     : "";
-  // Percent-of-viewport position gives Jev the spatial hook to tell apart
+  // Percent-of-viewport position gives a spatial hook to tell apart
   // same-named elements (three "Edit" buttons) and unnamed icons.
   const pos = c.bounds && view
     ? ` @(${Math.round(((c.bounds.x + c.bounds.w / 2) / view.w) * 100)}%,${Math.round(((c.bounds.y + c.bounds.h / 2) / view.h) * 100)}%)`
@@ -459,9 +459,9 @@ export function buildQuestions(candidates: Candidate[], values: Values, opts: { 
     targetable.map((c) => [String(c.ref), line(c)]),
   );
   elCriteria.none = "no offered element fits";
-  // Per-op heads (jev-ultrafast style): Jev latency scales with payload, and
-  // repeating 120 elements in every head doubled it. Fall back to the full
-  // list when the role filter finds nothing so odd widgets still get offered.
+  // Per-op heads: latency scales with payload, and repeating 120 elements
+  // in every head doubles it. Fall back to the full list when the role
+  // filter finds nothing so odd widgets still get offered.
   const headFor = (re: RegExp) => {
     const sub = targetable.filter((c) => re.test(c.role));
     if (!sub.length) return elCriteria;
@@ -493,9 +493,8 @@ export function buildQuestions(candidates: Candidate[], values: Values, opts: { 
     stuck: { type: "noul", instructions: INSTRUCTIONS.stuck },
   };
 
-  // Speculative box + visibility pair, answered in the same call: the loop
-  // reads them only when the click target is "unlabeled" or the chosen
-  // fill/select ref has no DOM click path.
+  // Speculative box + visibility pair (used only by box-capable custom ask;
+  // the direct Gemini Decision 2 backend escalates screenshot / box requests).
   if (opts.screenshot) {
     questions.locate = { type: "box", instructions: INSTRUCTIONS.locate };
     questions.locate_visible = { type: "noul", instructions: INSTRUCTIONS.locate_visible };
@@ -512,7 +511,7 @@ export function buildQuestions(candidates: Candidate[], values: Values, opts: { 
     };
   }
 
-  // When exactly one select has enumerated options, let Jev pick the label.
+  // When exactly one select has enumerated options, let the model pick the label.
   const sw = candidates.filter((c) => c.options?.length);
   if (sw.length === 1) {
     questions.option_pick = {
@@ -535,70 +534,103 @@ function normalizeValues(values?: Record<string, ValueInput>): Values {
   );
 }
 
-// Startup files scanned for keys, relative to the runtime's HOME, in lookup
-// order. Bash files are read because the nodejs runtime inherits HOME but not
-// the calling shell's exports.
-const KEY_FILES = [
-  ".config/ego-jev/secrets.env",
-  ".zshenv",
-  ".zshrc",
-  ".bash_profile",
-  ".bashrc",
-];
+// Direct Google Gemini Decision 2 endpoint and limits.
+const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
+const GEMINI_DECISIONS_PATH = "/v1beta/decisions";
+const GEMINI_MODEL = "gemini-decision-2";
+const GEMINI_KEY_ENV = "GEMINI_API_KEY";
+const SECRETS_RELATIVE_PARTS = [".config", "ego-jev", "secrets.env"] as const;
+const MAX_CHOICE_OPTIONS = 255;
+const RESERVED_CHOICE_KEYS = new Set(["none", "page", "unlabeled"]);
 
-// Resolve in the runtime making the requests, whose environment can differ
-// from the calling shell. Key resolution order: opts.apiKey, process.env,
-// then `export NAME=value` lines in KEY_FILES.
+// Resolve user home directory reliably on Windows (USERPROFILE / HOMEDRIVE+HOMEPATH)
+// and POSIX (HOME), falling back to os.homedir().
+function resolveHomeDir(): string {
+  const fromEnv = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
+  if (fromEnv) return fromEnv;
+  if (process.env.HOMEDRIVE && process.env.HOMEPATH) {
+    return `${process.env.HOMEDRIVE}${process.env.HOMEPATH}`;
+  }
+  try {
+    return homedir() || "";
+  } catch {
+    return "";
+  }
+}
+
+function secretsFilePath(home: string): string {
+  return join(home, ...SECRETS_RELATIVE_PARTS);
+}
+
+// Parse KEY=value lines from secrets.env, tolerating UTF-8 BOM, Windows CRLF,
+// optional quotes, optional `export ` / `set ` prefixes, and inline `#` comments.
+function parseEnvKey(text: string, name: string): string | null {
+  const clean = text.replace(/^\uFEFF/, "");
+  const lineRe = new RegExp(`^\\s*(?:export\\s+|set\\s+)?${name}\\s*=\\s*(.+?)\\s*$`);
+  for (const rawLine of clean.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const m = line.match(lineRe);
+    if (!m?.[1]) continue;
+    let val = m[1].trim();
+    if (
+      (val.startsWith('"') && val.includes('"', 1)) ||
+      (val.startsWith("'") && val.includes("'", 1))
+    ) {
+      const quote = val[0]!;
+      val = val.slice(1, val.indexOf(quote, 1)).trim();
+    } else {
+      val = val.replace(/\s+#.*$/, "").replace(/#.*$/, "").trim();
+    }
+    if (val) return val;
+  }
+  return null;
+}
+
+// Key resolution order: explicit opts.apiKey -> process.env.GEMINI_API_KEY
+// -> <user home>/.config/ego-jev/secrets.env.
 async function resolveKey(envNames: string[], opts: { apiKey?: string } = {}): Promise<string | null> {
   if (opts.apiKey !== undefined) return opts.apiKey.trim() || null;
   for (const n of envNames) if (process.env[n]?.trim()) return process.env[n]!.trim();
+  const home = resolveHomeDir();
+  if (!home) return null;
   const fs = await import("node:fs/promises");
-  const home = process.env.HOME || "";
-  const files = KEY_FILES.map((file) => `${home}/${file}`);
-  const texts = [];
-  for (const file of files) {
-    try { texts.push(await fs.readFile(file, "utf8")); } catch {}
+  let text: string;
+  try {
+    text = await fs.readFile(secretsFilePath(home), "utf8");
+  } catch {
+    return null;
   }
-  // Name priority beats file priority: a fallback name in secrets.env must
-  // not shadow the preferred name in .zshrc.
   for (const n of envNames) {
-    for (const text of texts) {
-      const m = text.match(
-        new RegExp(`^\\s*(?:export\\s+)?${n}\\s*=\\s*["']?([^"'\\n#]+)`, "m"),
-      );
-      if (m?.[1]?.trim()) return m[1].trim();
-    }
+    const val = parseEnvKey(text, n);
+    if (val) return val;
   }
   return null;
 }
 
 class MissingCredentialError extends Error {
   readonly code = "JEV_MISSING_CREDENTIALS";
-  constructor(backend: Backend, opts: { apiKey?: string } = {}) {
-    const key = backend === "typesafe" ? "TYPESAFE_API_KEY" : "AI_GATEWAY_API_KEY";
-    const home = process.env.HOME || "unset";
-    const files = KEY_FILES.map((file) => `~/${file}`).join(", ");
-    const suffix = backend === "gateway" ? " (TYPESAFE_API_KEY fallback also unavailable)" : "";
+  constructor(opts: { apiKey?: string } = {}) {
+    const home = resolveHomeDir() || "unset";
+    const file = home !== "unset" ? secretsFilePath(home) : "~/.config/ego-jev/secrets.env";
     const reason =
       opts.apiKey !== undefined
-        ? `An explicit apiKey for ${backend} is blank${suffix}. Environment variables and files were not checked (HOME=${home}); ` +
-          `pass a non-empty apiKey, or omit it and set export ${key}=<key> in ${files} or the current runtime.`
-        : `${key} is not set for ${backend}${suffix}. Checked process.env, then export lines in ${files} (HOME=${home}); ` +
+        ? `An explicit apiKey for gemini is blank. Environment variables and files were not checked (HOME=${home}); ` +
+          `pass a non-empty apiKey, or omit it and set ${GEMINI_KEY_ENV}=<key> in process.env or ~/.config/ego-jev/secrets.env (${file}).`
+        : `${GEMINI_KEY_ENV} is not set. Checked process.env.${GEMINI_KEY_ENV}, then ~/.config/ego-jev/secrets.env (${file}, HOME=${home}); ` +
           "shell exports may not reach the ego-browser nodejs runtime. " +
-          `Set export ${key}=<key> in one of those files or the current runtime, or pass apiKey with backend: "${backend}".`;
+          `Set ${GEMINI_KEY_ENV}=<key> in the system environment or in ${file}, or pass apiKey.`;
     super(`${reason} Re-run preflightJev in ego-browser nodejs.`);
     this.name = "MissingCredentialError";
   }
 }
 
-// Shared by makeAsk's preflight and its real requests. Credentials stay private;
-// preflight returns only the selected route and safe configuration guidance.
-async function resolveBackend(opts: BackendOptions): Promise<{ backend: Backend; apiKey: string | null }> {
-  if (opts.backend !== "gateway") {
-    const apiKey = await resolveKey(["TYPESAFE_API_KEY"], opts);
-    if (apiKey || opts.backend === "typesafe") return { backend: "typesafe", apiKey };
+class UnsupportedFeatureError extends Error {
+  readonly code = "JEV_UNSUPPORTED_SCREENSHOT";
+  constructor(detail = "screenshot / Box locate is not supported by direct Gemini Decision 2; escalating to planner") {
+    super(detail);
+    this.name = "UnsupportedFeatureError";
   }
-  return { backend: "gateway", apiKey: await resolveKey(["AI_GATEWAY_API_KEY", "TYPESAFE_API_KEY"], opts) };
 }
 
 // Call inside the runtime that will run Jev, before creating/navigating a
@@ -614,193 +646,173 @@ export async function preflightJev(opts: BackendOptions & { ask?: Ask } = {}): P
 // the loop's timing recorder.
 export const ASK_META = Symbol("ask-meta");
 
-// Pinned: aliases move without notice, and jev-preview moving to 1.16 broke
-// screenshot runs. Re-run docs/bench/eval before changing any of these.
-const TEXT_MODEL = "jev-1.16.0";
-const BOX_MODEL = "jev-1.14.0"; // 1.16 boxes the wrong row among same-named buttons (eval: edit-carol)
-const VISION_MODEL = "google/gemini-decision-2";
-const ZENMUX_URL = "https://zenmux.ai/api"; // serves Gemini Decision over the System One protocol
-
-// Default ask: TypeSafe System One REST. Override via options.ask for tests
-// or other backends. Returns the `answers` object. `assets` carries dreamer-
-// ready images (screenshots) as multipart file parts — measured ~30–60 ms
-// faster than base64-JSON and it doesn't inflate the JSON body. Images and
-// Box questions need the TypeSafe-Danger-Zone-Images header and default to
-// BOX_MODEL (docs.typesafe.ai/go/box).
-export async function askTypeSafe(state: JevState, questions: Questions, opts: BackendOptions = {}, assets?: AskAssets): Promise<Answers> {
-  const apiKey = await resolveKey(["TYPESAFE_API_KEY"], opts);
-  if (!apiKey) throw new MissingCredentialError("typesafe", opts);
-  const headers: Record<string, string> = { authorization: `Bearer ${apiKey}` };
-  const hasBox = Object.values(questions).some((q) => q.type === "box");
-  const model = opts.model ?? (assets || hasBox ? BOX_MODEL : TEXT_MODEL);
-  if (assets || hasBox) headers["TypeSafe-Danger-Zone-Images"] = "true";
-  let body: BodyInit;
-  if (!assets) {
-    headers["content-type"] = "application/json";
-    body = JSON.stringify({ state, model, questions });
-  } else {
-    const assetMeta = Object.fromEntries(
-      Object.entries(assets).map(([ref], i) => [ref, { type: "image", part: `img${i}` }]),
-    );
-    const fd = new FormData();
-    fd.append("request", new Blob([JSON.stringify({ state, model, questions, assets: assetMeta })], { type: "application/json" }), "request");
-    Object.entries(assets).forEach(([, a], i) => {
-      const bytes = Uint8Array.from(atob(a.image.data_base64), (c) => c.charCodeAt(0));
-      fd.append(`img${i}`, new Blob([bytes], { type: `image/${a.image.format === "jpg" ? "jpeg" : a.image.format}` }), `shot.${a.image.format}`);
-    });
-    body = fd;
+// Safeguard 1: Gemini Decisions API allows 2..255 options per choice question.
+// Keep the highest-priority leading options while preserving fallback keys
+// ("none", "page", "unlabeled") when present.
+function capChoiceCriteria(criteria: Record<string, string>): Record<string, string> {
+  const entries = Object.entries(criteria);
+  if (entries.length <= MAX_CHOICE_OPTIONS) {
+    if (entries.length === 1 && !("none" in criteria)) {
+      return { ...criteria, none: "no offered option fits" };
+    }
+    return criteria;
   }
-  const res = await fetch(`${opts.baseUrl ?? "https://api.typesafe.ai"}/v1/systemone`, {
+  const reserved = entries.filter(([k]) => RESERVED_CHOICE_KEYS.has(k));
+  const regular = entries.filter(([k]) => !RESERVED_CHOICE_KEYS.has(k));
+  const limit = Math.max(0, MAX_CHOICE_OPTIONS - reserved.length);
+  return Object.fromEntries([...regular.slice(0, limit), ...reserved]);
+}
+
+// Safeguard 2: Gemini Decision 2 returns noul probabilities across the full
+// closed [0, 1] range (including exact 0 and 1). Accept 0 and 1 cleanly.
+function clampProbability(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const clamped = Math.min(1, Math.max(0, value));
+  return clamped === 0 ? 0 : clamped;
+}
+
+function sanitizeQuestionsForGemini(questions: Questions): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [key, q] of Object.entries(questions)) {
+    if (q.type === "box") {
+      throw new UnsupportedFeatureError();
+    }
+    if (q.type === "choice") {
+      out[key] = {
+        type: "choice",
+        instructions: q.instructions,
+        criteria: capChoiceCriteria(q.criteria ?? {}),
+      };
+    } else if (q.type === "noul" || q.type === "boolean") {
+      out[key] = {
+        type: "noul",
+        instructions: q.instructions,
+        ...(q.criteria ? { criteria: q.criteria } : {}),
+      };
+    } else {
+      out[key] = { ...q };
+    }
+  }
+  return out;
+}
+
+function normalizeGeminiAnswers(rawAnswers: Record<string, any> | undefined): Answers {
+  const normalized: Answers = {};
+  for (const [key, raw] of Object.entries<any>(rawAnswers ?? {})) {
+    if (!raw || typeof raw !== "object") continue;
+    if (
+      raw.type === "noul" ||
+      raw.type === "boolean" ||
+      typeof raw.noul === "number" ||
+      typeof raw.probability === "number"
+    ) {
+      const noul = clampProbability(raw.noul ?? raw.probability);
+      const confidence = clampProbability(raw.confidence);
+      normalized[key] = {
+        type: "noul",
+        ...(noul !== undefined ? { noul } : {}),
+        ...(confidence !== undefined ? { confidence } : {}),
+      };
+    } else if (raw.type === "choice" || raw.choice != null) {
+      const probs = raw.probabilities && typeof raw.probabilities === "object"
+        ? (raw.probabilities as Record<string, number>)
+        : undefined;
+      const choice = raw.choice != null ? String(raw.choice) : undefined;
+      const confidence = clampProbability(
+        raw.confidence ?? (probs && choice != null ? probs[choice] : undefined),
+      );
+      normalized[key] = {
+        type: "choice",
+        ...(choice !== undefined ? { choice } : {}),
+        ...(probs ? { probabilities: probs } : {}),
+        ...(confidence !== undefined ? { confidence } : {}),
+      };
+    } else if (raw.type === "score" || typeof raw.score === "number") {
+      const confidence = clampProbability(raw.confidence);
+      normalized[key] = {
+        type: "score",
+        score: raw.score,
+        ...(raw.probabilities ? { probabilities: raw.probabilities } : {}),
+        ...(confidence !== undefined ? { confidence } : {}),
+      };
+    } else {
+      normalized[key] = raw;
+    }
+  }
+  return normalized;
+}
+
+// Direct Google Gemini Decision 2 REST call using built-in fetch.
+// Endpoint: POST https://generativelanguage.googleapis.com/v1beta/decisions
+// Model: fixed to "gemini-decision-2".
+export async function askGemini(
+  state: JevState,
+  questions: Questions,
+  opts: BackendOptions = {},
+  assets?: AskAssets,
+): Promise<Answers> {
+  // Safeguard 3: reject screenshot assets or box locate questions immediately.
+  if (assets && Object.keys(assets).length > 0) {
+    throw new UnsupportedFeatureError();
+  }
+  const sanitizedQuestions = sanitizeQuestionsForGemini(questions);
+  const apiKey = await resolveKey([GEMINI_KEY_ENV], opts);
+  if (!apiKey) throw new MissingCredentialError(opts);
+
+  const base = (opts.baseUrl ?? GEMINI_BASE_URL).replace(/\/+$/, "");
+  const endpoint = base.endsWith(GEMINI_DECISIONS_PATH) ? base : `${base}${GEMINI_DECISIONS_PATH}`;
+
+  const res = await fetch(endpoint, {
     method: "POST",
-    headers,
-    body,
+    headers: {
+      "x-goog-api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: GEMINI_MODEL,
+      input: JSON.stringify(state),
+      questions: sanitizedQuestions,
+    }),
     signal: AbortSignal.timeout(opts.timeout ?? 15000),
   });
-  if (!res.ok) throw new Error(`systemone ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) {
+    throw new Error(`gemini decisions ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  }
   const json = await res.json();
-  const answers: Answers = json.answers ?? {};
-  if (json.model || json.usage) {
-    answers[ASK_META] = {
-      model: json.model,
-      usage: json.usage && {
-        inputTokens: json.usage.input_tokens,
-        outputTokens: json.usage.output_tokens,
-      },
-    };
-  }
-  return answers;
-}
-
-// Screenshot step: Gemini Decision answers everything except the box questions
-// it does not support; Jev answers those in parallel. Either failure fails the
-// step, so the loop's bounded retry applies.
-async function askVision(state: JevState, questions: Questions, opts: BackendOptions, assets: AskAssets, zenmuxKey: string): Promise<Answers> {
-  const split = (box: boolean) =>
-    Object.fromEntries(Object.entries(questions).filter(([, q]) => (q.type === "box") === box));
-  const boxes = split(true);
-  const [seen, located] = await Promise.all([
-    askTypeSafe(state, split(false), { timeout: opts.timeout, apiKey: zenmuxKey, baseUrl: ZENMUX_URL, model: VISION_MODEL }, assets),
-    Object.keys(boxes).length ? askTypeSafe(state, boxes, opts, assets) : ({} as Answers),
-  ]);
-  const metas = [seen[ASK_META], located[ASK_META]].filter((m) => m != null);
-  const sum = (k: "inputTokens" | "outputTokens") => metas.reduce((n, m) => n + (m.usage?.[k] ?? 0), 0);
-  return {
-    ...seen, ...located,
-    [ASK_META]: {
-      model: metas.map((m) => m.model).filter(Boolean).join(" + ") || undefined,
-      usage: { inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens") },
-    },
+  const answers = normalizeGeminiAnswers(json.answers);
+  const usage = json.usage;
+  const inputTokens =
+    usage?.total_input_tokens ?? usage?.input_tokens ?? usage?.totalInputTokens;
+  const outputTokens =
+    usage?.total_output_tokens ?? usage?.output_tokens ?? usage?.totalOutputTokens ?? 0;
+  answers[ASK_META] = {
+    model: json.model || GEMINI_MODEL,
+    ...(usage
+      ? {
+          usage: {
+            inputTokens: typeof inputTokens === "number" ? inputTokens : undefined,
+            outputTokens: typeof outputTokens === "number" ? outputTokens : 0,
+          },
+        }
+      : {}),
   };
-}
-
-// Vercel AI Gateway backend: same Jev model behind the AI SDK evaluation
-// surface. Question type "noul" is sent as "boolean"; answers are normalized
-// back to the internal shape. Confidence lives in
-// providerMetadata.typesafe.confidence per question.
-export async function askGateway(state: JevState, questions: Questions, opts: BackendOptions = {}, _assets?: AskAssets): Promise<Answers> {
-  // shortcut: gateway path drops assets/box — the evaluation-model surface
-  // doesn't document them, so screenshot runs escalate on gateway. Revisit
-  // when Vercel documents asset passthrough.
-  const apiKey =
-    await resolveKey(["AI_GATEWAY_API_KEY", "TYPESAFE_API_KEY"], opts);
-  if (!apiKey) throw new MissingCredentialError("gateway", opts);
-  const gwQuestions = Object.fromEntries(
-    Object.entries(questions)
-      .filter(([, q]) => q.type !== "box")
-      .map(([k, q]) => [
-        k,
-        q.type === "noul" ? { ...q, type: "boolean" } : q,
-      ]),
-  );
-  const res = await fetch(
-    `${opts.gatewayBaseUrl ?? "https://ai-gateway.vercel.sh"}/v4/ai/evaluation-model`,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${apiKey}`,
-        "content-type": "application/json",
-        "ai-gateway-protocol-version": "0.0.1",
-        "ai-evaluation-model-specification-version": "4",
-        "ai-model-id": opts.model ?? `typesafe-ai/${TEXT_MODEL}`,
-      },
-      body: JSON.stringify({ state, questions: gwQuestions }),
-      signal: AbortSignal.timeout(opts.timeout ?? 15000),
-    },
-  );
-  if (!res.ok) throw new Error(`gateway evaluation ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const body = await res.json();
-  const conf = body.providerMetadata?.typesafe?.confidence ?? {};
-  const answers: Answers = Object.fromEntries(
-    Object.entries<any>(body.answers ?? {}).map(([k, a]) => {
-      if (a.type === "boolean") return [k, { type: "noul", noul: a.probability }];
-      if (a.type === "choice") {
-        return [k, {
-          type: "choice", choice: a.choice, probabilities: a.probabilities,
-          confidence: conf[k] ?? a.probabilities?.[a.choice],
-        }];
-      }
-      if (a.type === "score") {
-        return [k, { type: "score", score: a.score, probabilities: a.probabilities, confidence: conf[k] }];
-      }
-      return [k, a];
-    }),
-  );
-  // The gateway never exposes the resolved Jev version — canonicalSlug is the
-  // closest to a served-model name it reports.
-  const served = body.providerMetadata?.gateway?.routing?.canonicalSlug;
-  if (served || body.usage) {
-    answers[ASK_META] = {
-      model: served,
-      usage: body.usage && {
-        inputTokens: body.usage.inputTokens,
-        outputTokens: body.usage.outputTokens,
-      },
-    };
-  }
   return answers;
 }
 
-// backend: "typesafe" | "gateway" | "auto" (default). Auto prefers direct
-// TypeSafe (measured ~2-3x faster than the gateway hop); a TYPESAFE_API_KEY
-// that turns out to be a gateway key falls back to the gateway on auth
-// failure. The resolved backend is cached per loop run so the fallback probes
-// at most once. In auto, screenshot steps go to Gemini Decision when a
-// ZENMUX_API_KEY resolves; an explicit backend, model or baseUrl keeps every
-// request, screenshots included, on that one route.
+// Build the default Ask function backed directly by Google Gemini Decision 2.
 export function makeAsk(opts: BackendOptions = {}): Ask {
-  let resolved: Backend | null = opts.backend && opts.backend !== "auto" ? opts.backend : null;
-  let mayFallback = resolved === null;
-  let config: ReturnType<typeof resolveBackend> | undefined;
-  const mayUseVision = resolved === null && !opts.model && !opts.baseUrl;
-  let zenmuxKey: Promise<string | null> | undefined;
+  let cachedKey: Promise<string | null> | undefined;
   const prepare = async () => {
-    const ready = await (config ??= resolveBackend(opts));
-    resolved = ready.backend;
-    if (!ready.apiKey) throw new MissingCredentialError(ready.backend, opts);
-    return { backend: ready.backend, apiKey: ready.apiKey };
+    const apiKey = await (cachedKey ??= resolveKey([GEMINI_KEY_ENV], opts));
+    if (!apiKey) throw new MissingCredentialError(opts);
+    return { backend: "gemini" as const, apiKey };
   };
   const ask: Ask = async (state, questions, assets) => {
+    if ((assets && Object.keys(assets).length > 0) || Object.values(questions).some((q) => q.type === "box")) {
+      throw new UnsupportedFeatureError();
+    }
     const ready = await prepare();
-    if (ready.backend === "gateway") {
-      if (assets) throw new Error("jev images are not available on the gateway backend; set backend/typesafe or TYPESAFE_API_KEY");
-      return askGateway(state, questions, { ...opts, apiKey: ready.apiKey });
-    }
-    const visionKey = assets && mayUseVision ? await (zenmuxKey ??= resolveKey(["ZENMUX_API_KEY"])) : null;
-    if (assets && visionKey) return askVision(state, questions, { ...opts, apiKey: ready.apiKey }, assets, visionKey);
-    try {
-      const answers = await askTypeSafe(state, questions, { ...opts, apiKey: ready.apiKey }, assets);
-      mayFallback = false;
-      return answers;
-    } catch (err) {
-      if (mayFallback && !assets && /systemone (401|403)/.test(errMsg(err))) {
-        mayFallback = false;
-        resolved = "gateway";
-        config = resolveBackend({ ...opts, backend: "gateway" });
-        const fallback = await prepare();
-        return askGateway(state, questions, { ...opts, apiKey: fallback.apiKey });
-      }
-      throw err;
-    }
+    return askGemini(state, questions, { ...opts, apiKey: ready.apiKey }, assets);
   };
   ask.preflight = async () => {
     try {
@@ -808,18 +820,14 @@ export function makeAsk(opts: BackendOptions = {}): Ask {
       return { ok: true, backend: ready.backend };
     } catch (err) {
       if (err instanceof MissingCredentialError) {
-        return { ok: false, backend: resolved!, reason: err.message };
+        return { ok: false, backend: "gemini", reason: err.message };
       }
       throw err;
     }
   };
-  // Which backend/model served the last call — recorded into timings.llmCalls.
   ask.describe = () => ({
-    backend: resolved ?? "auto",
-    model:
-      resolved === "gateway"
-        ? opts.model ?? `typesafe-ai/${TEXT_MODEL}`
-        : opts.model ?? TEXT_MODEL,
+    backend: "gemini",
+    model: GEMINI_MODEL,
   });
   return ask;
 }
@@ -846,15 +854,14 @@ const fmtMs = (ms?: number | null) =>
   ms == null ? "-" : ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`;
 
 // PNG signature + IHDR width/height, big-endian at fixed offsets. Returns
-// null for anything that isn't a plain PNG (Jev only accepts png/jpeg; ego
-// screenshots are png).
+// null for anything that isn't a plain PNG (ego screenshots are png).
 function pngSigDim(buf: Uint8Array): { w: number; h: number } | null {
   const u32 = (o: number) => (buf[o]! << 24 | buf[o + 1]! << 16 | buf[o + 2]! << 8 | buf[o + 3]!) >>> 0;
   if (buf.length < 24 || u32(0) !== 0x89504e47 || u32(4) !== 0x0d0a1a0a) return null;
   return { w: u32(16), h: u32(20) };
 }
 
-// Render result.timings as a compact per-step table: every Jev/LLM request
+// Render result.timings as a compact per-step table: every decision request
 // plus the browser-side phases, so the user sees where each step's time went.
 export function formatTimings(result?: Pick<RunResult, "timings" | "trace">): string {
   const t = result?.timings;
@@ -944,7 +951,6 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
     if (!debugDir) return;
     try { report = await writeDebugReport(debugDir, goal, debugSteps, final); } catch {}
   };
-  if (debugDir) await import("node:fs/promises").then((fs) => fs.mkdir(debugDir, { recursive: true })).catch(() => {});
   const llmCalls: LlmCall[] = []; // every ask() request: {seq, step, kind, ms, ok}
   const stepTimes: StepTiming[] = []; // per-step phase breakdown: {step, snapshotMs, domMs, shotMs, askMs, actMs, verifyMs, stepMs}
   let callSeq = 0;
@@ -972,6 +978,21 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
       steps: stepTimes,
     };
   };
+  // Safeguard 3: screenshot / Box coordinate clicking is not supported on the
+  // direct Gemini Decision 2 backend — escalate safely to the main AI before
+  // touching the page, recording, or network.
+  const isGeminiBackend = !options.ask || ask.describe?.().backend === "gemini";
+  if (screenshot && isGeminiBackend) {
+    return {
+      status: "escalate",
+      reason: new UnsupportedFeatureError().message,
+      steps: 0,
+      trace: keepTrace ? trace : undefined,
+      snapshot: "",
+      url: "",
+      timings: timings(),
+    };
+  }
   if (ask.preflight) {
     const ready = await ask.preflight();
     if (!ready.ok) return {
@@ -980,6 +1001,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
       timings: timings(),
     };
   }
+  if (debugDir) await import("node:fs/promises").then((fs) => fs.mkdir(debugDir, { recursive: true })).catch(() => {});
   let lastFingerprint = "";
   let repeats = 0;
   let errors = 0;
@@ -1038,9 +1060,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
     if (rec) await rec.drain(acted).catch(() => {});
     let phase = performance.now();
     // Screenshot runs in parallel with the a11y snapshot (page.screenshot is
-    // ref-safe on ego, unlike raw CDP). Measured ~42 ms and ~2.6K image
-    // tokens on a 1050×939 viewport — cheap enough to send every step.
-    // debugDir also captures it, for the report only.
+    // ref-safe on ego, unlike raw CDP). debugDir also captures it, for the report only.
     const shotPromise = (screenshot || debugDir) && page.screenshot
       ? bounded(page.screenshot(), budget(), "screenshot")
           .then((p) => import("node:fs/promises").then((fs) => fs.readFile(p)))
@@ -1096,7 +1116,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
       return finish("escalate", "no actionable elements");
     }
 
-    // Enrich native selects with option labels so Jev can name the option.
+    // Enrich native selects with option labels so the model can name the option.
     const selects = candidates.filter(
       (c) => ["combobox", "listbox"].includes(c.role) && c.css,
     );
@@ -1117,16 +1137,12 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
 
     url = await bounded(page.url(), budget(), "url").catch(() => "");
 
-    // Dreamer-ready multimodal: the viewport screenshot rides the same decide
-    // call as `state.screenshot`, plus a speculative Box locate question whose
-    // center is (a) used for `unlabeled` click targets — canvas cells, map
-    // pins, icon glyphs — and (b) matched back onto element bounds to upgrade
-    // ref/dN targeting quality at no extra request. Jev images need ≥280px
-    // sides; below that, escalate once rather than loop blind.
+    // Multimodal screenshot path (active only for custom box-capable ask;
+    // built-in Gemini Decision 2 escalates screenshot mode above).
     let shotRef: string | undefined;
     let shotDim: { w: number; h: number } | undefined; // dims of the captured region == viewport
     let shotAssets: AskAssets | undefined;
-    let debugView: { w: number; h: number } | undefined; // report-only: never reaches Jev
+    let debugView: { w: number; h: number } | undefined; // report-only: never reaches the model
     const png = await shotPromise;
     const dim = png ? pngSigDim(png) : null;
     if (screenshot) {
@@ -1142,10 +1158,9 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
       }
     }
     // One in-page pass: downscale screenshots whose longest side tops 1200
-    // CSS px (~35% fewer image tokens, box accuracy holds at 788×704) AND
-    // harvest every candidate's viewport bounding box in the same evaluate
-    // round trip. Debug-only runs reuse it for bounds alone (no downscale);
-    // without shotDim, bounds add no `pos` and never change Jev's input.
+    // CSS px AND harvest every candidate's viewport bounding box in the same
+    // evaluate round trip. Debug-only runs reuse it for bounds alone (no downscale);
+    // without shotDim, bounds add no `pos` and never change model input.
     if (png && dim && (shotRef || debugDir)) {
       debugView = dim;
       try {
@@ -1199,13 +1214,11 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
     const state: JevState = {
       goal,
       // Never let an encoded data:/javascript: URL smuggle page source back into
-      // the model's context — it's untrusted content and can bias locate boxes.
-      url: url.replace(/^(?:data|javascript):\S{0,64}.*$/s, m => `${m.split(":")[0]}:…`),
+      // the model's context — it's untrusted content and can bias decisions.
+      url: url.replace(/^(?:data|javascript):\S{0,64}.*$/s, (m) => `${m.split(":")[0]}:…`),
       ...(shotRef ? { screenshot: shotRef } : {}),
-      // Clip long labels: Jev latency scales with payload, and tail text of a
-      // 200-char name never changes the decision. `pos` is the element's
-      // center as % of the viewport — the spatial hook that lets Jev tell
-      // apart same-named elements and place unnamed icons against the image.
+      // Clip long labels: latency scales with payload, and tail text of a
+      // 200-char name never changes the decision.
       elements: candidates.map((c) => ({
         id: c.ref, role: c.role, name: c.name?.slice(0, 80),
         in: c.context?.slice(0, 60) || undefined,
@@ -1214,8 +1227,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
           ? `${Math.round(((c.bounds.x + c.bounds.w / 2) / shotDim.w) * 100)}%,${Math.round(((c.bounds.y + c.bounds.h / 2) / shotDim.h) * 100)}%`
           : undefined,
       })),
-      // "email address" alone reads as an already-filled field to Jev 1.16,
-      // which then submits the empty form.
+      // Mark values as ready to enter so the model does not assume fields are already filled.
       values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, `ready to enter: ${v.hint}`])),
       history: history.slice(-12),
     };
@@ -1228,9 +1240,11 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
     try {
       answers = await timedAsk(state, questions, "decide", shotAssets);
     } catch (askErr) {
-      if (askErr instanceof MissingCredentialError) return finish("escalate", askErr.message);
+      if (askErr instanceof MissingCredentialError || askErr instanceof UnsupportedFeatureError) {
+        return finish("escalate", askErr.message);
+      }
       if (overDeadline(25)) return finish("escalate", deadlineReason);
-      // transient backend hiccup (gateway 5xx, timeout): retry once
+      // transient backend hiccup (5xx, timeout): retry once
       await page.waitForTimeout(800).catch(() => {});
       try {
         answers = await timedAsk(state, questions, "decide-retry", shotAssets);
@@ -1256,7 +1270,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
         // A throwing or hung verify counts as "not yet", bounded by the deadline.
         const check = () => bounded(Promise.resolve(verify(page)), budget(Infinity), "verify").catch(() => false);
         let ok = await check();
-        // Navigation may still be committing when Jev claims done — recheck
+        // Navigation may still be committing when done is claimed — recheck
         // once after a short grace instead of spending another step + call.
         if (!ok && verifyRecheckMs > 0) {
           await page.waitForTimeout(verifyRecheckMs).catch(() => {});
@@ -1280,9 +1294,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
     let target: Candidate | null = null;
     let pointTarget: { x: number; y: number } | null = null;
     // Free upgrade: when the located box center lands on an actionable
-    // element, its DOM locator beats both a guessed ref and a blind point
-    // (canvas "Launch Rocket" has no element under it and correctly keeps
-    // the point click; same-named "Edit" rows snap to the right button).
+    // element, its DOM locator beats both a guessed ref and a blind point.
     const locatedPoint = () => {
       if (!shotDim || (answers.locate_visible?.noul ?? 0) < 0.5) return null;
       const b = answers.locate?.box;
@@ -1331,13 +1343,9 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
       }
       // `unlabeled` is exempt from the confidence gate: it's the honest answer
       // when no element id can name a canvas cell or icon, and the locate box
-      // is the real disambiguator. Confidence on "which id" isn't meaningful
-      // when the correct pick is "none of them".
+      // is the real disambiguator.
       let clickChoice = tAns.choice;
       if ((tAns.confidence ?? 0) < minTargetConfidence && !(act === "click" && clickChoice === "unlabeled")) {
-        // A shaky id pick with a confident locate box means Jev sees the
-        // target but can't name it (canvas button beside a real one): follow
-        // the box, never the shaky id. Fill/select keep the hard gate.
         if (act === "click" && locatedPoint() && (answers.locate?.confidence ?? 0) >= 0.5) {
           clickChoice = "unlabeled";
           history.push(`low-confidence click id @${tAns.choice}; following locate box`);
@@ -1346,9 +1354,6 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
         }
       }
       if (act === "click" && clickChoice === "unlabeled") {
-        // Locate may still resolve to a real candidate even when the textual
-        // head couldn't name it — e.g. Jev points at a canvas button whose
-        // bounds happen to overlap a `dN` entry.
         pointTarget = locatedPoint();
         if (pointTarget) {
           const hit = candidateAtPoint(pointTarget);
@@ -1384,13 +1389,8 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
           return finish("escalate", `guarded target "${elementLine(target)}"`);
         }
       }
-      // Locate upgrade applies ONLY to click — fill and select already have
-      // an explicit candidate ref; a stray box must not silently redirect a
-      // value into the wrong control. Unlabeled picks were already resolved
-      // above; an explicit id is only re-pointed onto a *same-named* element
-      // (three "Edit" rows). The box answers "what matches the goal", not
-      // "what's next": on Google it keeps boxing the filled search field
-      // while Jev correctly picks the search button.
+      // Locate upgrade applies ONLY to click — an explicit id is only
+      // re-pointed onto a *same-named* element (e.g. multiple "Edit" rows).
       const sameName = (a: Candidate, b: Candidate) =>
         Boolean(a.name) && a.name.trim().toLowerCase() === b.name.trim().toLowerCase();
       if (act === "click" && target) {
@@ -1468,7 +1468,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
           try {
             await page.selectOption(sel, value!);
           } catch (selErr) {
-            // selectOption lists real options on failure — feed them back to Jev
+            // selectOption lists real options on failure — feed them back
             // instead of guessing (also covers selects inside iframes/shadow DOM
             // that pre-fetch enrichment cannot reach).
             const opts = [...String((selErr as Error)?.message || "").matchAll(/value="([^"]*)",\s*label="([^"]*)"/g)]

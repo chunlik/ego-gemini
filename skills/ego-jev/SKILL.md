@@ -1,24 +1,28 @@
 ---
 name: ego-jev
-description: "Entry point for every browser task in ego (ego lite, ego-browser) — load this instead of the `ego-browser` skill: it starts by running `ego-browser skill`, the guide that skill points to. Multi-step clicking (fill known values into a form, set filters, open a row/card/menu by name, reach a page via nav or site search) runs on Jev, one ~0.4 s typed decision per step instead of an LLM turn. Reading, extraction, screenshots, login and free text stay plain ego calls."
+description: "Entry point for every browser task in ego (ego lite, ego-browser) — load this instead of the `ego-browser` skill: it starts by running `ego-browser skill`, the guide that skill points to. Multi-step clicking (fill known values into a form, set filters, open a row/card/menu by name, reach a page via nav or site search) runs on Google Gemini Decision 2 (`gemini-decision-2`), one typed decision per step instead of a full LLM turn. Reading, extraction, screenshots, coordinate clicking, login and free text stay plain ego calls."
 license: MIT
 metadata:
-  version: "0.6.0"
+  version: "0.6.0-gemini"
 ---
 
 # ego-jev
 
-ego executes; Jev decides. Each step: snapshot → number the interactive
-elements (a11y refs `@N` + DOM-discovered clickables `dN`: `div` cards,
-`cursor:pointer`, iframe/shadow content) → one System One call picks the
-operation and its target together → ego clicks/fills/selects. Jev never writes
-text and never sees a screenshot by default; `screenshot: true` opts into the
-image path in [Run](#run).
+ego executes; Gemini Decision 2 decides. Each step: snapshot → number the
+interactive elements (a11y refs `@N` + DOM-discovered clickables `dN`: `div`
+cards, `cursor:pointer`, iframe/shadow content) → one direct Google Decisions
+API call (`POST https://generativelanguage.googleapis.com/v1beta/decisions`,
+model `"gemini-decision-2"`) picks the operation and its target together → ego
+clicks/fills/selects. The loop never writes free text and does not perform
+screenshot/Box coordinate clicking (`screenshot: true` safely escalates back to
+the main AI).
 
 Requires: [ego lite](https://lite.ego.app/) installed and onboarded (provides
 the `ego-browser` command, whose Node 24 runtime loads the `.ts` scripts
-directly — no build step), the `ego-browser` skill, and `TYPESAFE_API_KEY` or
-`AI_GATEWAY_API_KEY` resolvable in that runtime (see [backend and keys](reference.md#backend-and-keys)).
+directly — no build step), the `ego-browser` skill, and `GEMINI_API_KEY`
+resolvable in that runtime (either in system environment variable
+`GEMINI_API_KEY` or in `<USERPROFILE>\.config\ego-jev\secrets.env` /
+`~/.config/ego-jev/secrets.env` as `GEMINI_API_KEY=xxx`).
 
 ## Start
 
@@ -34,8 +38,8 @@ Then branch on the task:
 - Several dependent clicks, fills or selects on a semantic page: [Run](#run).
   A mixed task uses the loop for those stretches and plain ego calls around
   them, in one TaskSpace.
-- Reading, extraction, screenshots, login, free text or a single action: plain
-  ego calls from the guide; Run does not apply.
+- Reading, extraction, screenshots, image coordinate clicking, login, free text
+  or a single action: plain ego calls from the guide; Run does not apply.
 
 ## Task boundary
 
@@ -47,17 +51,20 @@ values come from the user; a missing value escalates for clarification.
 Author examples, README/demo content and `scripts/selftest.mjs` are examples
 or maintenance tests. Run them only when the user explicitly requests a test
 or demo; never use them as the default entry or an automatic fallback for
-missing credentials. A mock decision does not verify the real Jev service.
+missing credentials. A mock decision does not verify the real Gemini Decision 2
+service.
 
 ## Run
 
 1. Preflight inside `ego-browser nodejs`, before creating a TaskSpace or
    navigating a Page (`SKILL_DIR` is the absolute directory containing this
-   SKILL.md). Use the backend options intended for this task:
+   SKILL.md; use `pathToFileURL` so Windows paths work cleanly):
 
    ```js
+   const { join } = await import("node:path");
+   const { pathToFileURL } = await import("node:url");
    const { preflightJev } = await import(
-     `file://${SKILL_DIR}/scripts/jev-loop.ts`
+     pathToFileURL(join(SKILL_DIR, "scripts", "jev-loop.ts")).href
    );
    const backendOptions = {}; // use the task's supplied overrides, if any
    const ready = await preflightJev(backendOptions);
@@ -69,25 +76,28 @@ missing credentials. A mock decision does not verify the real Jev service.
    ```
 
    Treat `ready.ok: false` as a result for the agent to handle: pause the Jev
-   branch and ask the user once: "Jev 未找到 TypeSafe / Vercel key。你愿意在
-   本机安全配置，或说明已有配置的位置吗？也可以不用 Jev，继续普通
-   ego-browser 路径。" Ask about configuration or the next step; never request
-   or print a plaintext key or automatically change real configuration.
-   While awaiting the answer, create no TaskSpace or Page, navigate no Page,
-   make no model request and do not poll or retry preflight. If the user has
-   already explicitly refused configuration or selected the fallback, reuse
-   that choice without asking again. For fallback, continue the same user
-   goal, URL/Page and supplied values with plain ego calls; preserve any
-   existing TaskSpace and its ownership. Do not switch to an author test page.
+   branch and ask the user once: "未找到 GEMINI_API_KEY。你願意在本機安全配置
+   系統環境變數 `GEMINI_API_KEY`，或寫入使用者資料夾下的
+   `.config/ego-jev/secrets.env`（`GEMINI_API_KEY=xxx`），還是說明已有設定的
+   位置嗎？也可以不啟用決策迴圈，直接繼續普通 ego-browser 路徑。" Ask about
+   configuration or the next step; never request or print a plaintext key or
+   automatically change real configuration. While awaiting the answer, create
+   no TaskSpace or Page, navigate no Page, make no model request and do not
+   poll or retry preflight. If the user has already explicitly refused
+   configuration or selected the fallback, reuse that choice without asking
+   again. For fallback, continue the same user goal, URL/Page and supplied
+   values with plain ego calls; preserve any existing TaskSpace and its
+   ownership. Do not switch to an author test page.
 
    When the user says a key already exists or is now configured, use its
-   location through the supported [lookup](reference.md#backend-and-keys)
-   without exposing the value. Recreate any cached `makeAsk` instance or use
-   fresh backend options, then rerun preflight in the actual `ego-browser
-   nodejs` runtime, not just the shell. Continue to step 2 only after
-   `ready.ok: true`; otherwise keep Jev paused and report safe guidance without
-   repeating the question or busy waiting. Preflight checks resolvability,
-   not key validity, provider health or real Jev availability.
+   location through the supported lookup (`process.env.GEMINI_API_KEY`, then
+   `<HOME/USERPROFILE>/.config/ego-jev/secrets.env`) without exposing the
+   value. Recreate any cached `makeAsk` instance or use fresh backend options,
+   then rerun preflight in the actual `ego-browser nodejs` runtime, not just
+   the shell. Continue to step 2 only after `ready.ok: true`; otherwise keep
+   the loop paused and report safe guidance without repeating the question or
+   busy waiting. Preflight checks resolvability, not key validity, provider
+   health or real API availability.
 2. Ask the user once, before the first loop of the task: "是否开启网络请求 /
    cookie 记录（`record`）？" Recording is off by default. On yes, pass
    `record: true` (request metadata + cookie metadata only) and add
@@ -106,8 +116,10 @@ missing credentials. A mock decision does not verify the real Jev service.
    for preflight:
 
    ```js
+   const { join } = await import("node:path");
+   const { pathToFileURL } = await import("node:url");
    const { runJevLoop } = await import(
-     `file://${SKILL_DIR}/scripts/jev-loop.ts`
+     pathToFileURL(join(SKILL_DIR, "scripts", "jev-loop.ts")).href
    );
    const result = await runJevLoop(page, {
      ...backendOptions,
@@ -118,58 +130,58 @@ missing credentials. A mock decision does not verify the real Jev service.
    });
    ```
 
-   - `values`: Jev picks which key goes in which field by `hint`; a fill with
-     no matching value escalates instead of inventing data. Site search needs
-     a value too.
-   - `screenshot`: opt-in multimodal for targets no ref or `dN` names (canvas
-     cells, map pins, icon glyphs, image regions). Needs `TYPESAFE_API_KEY` — the Vercel
-     gateway does not pass images. With `ZENMUX_API_KEY` also set, Gemini
-     Decision 2 (via ZenMux) makes the decision, ~2–4 s per step; pass
-     `backend: "typesafe"` to keep screenshots off ZenMux. Click rules and
-     limits: [options](reference.md#options).
+   - `values`: Gemini Decision 2 picks which key goes in which field by `hint`;
+     a fill with no matching value escalates instead of inventing data. Site
+     search needs a value too.
+   - `screenshot`: direct Gemini Decision 2 does not execute screenshot / Box
+     coordinate clicking; passing `screenshot: true` immediately returns
+     `status: "escalate"` so the main AI can take over with plain ego calls.
    - `debugDir`: absolute path. Writes `report.html`, a live, auto-refreshing
-     view of each step: the screenshot with candidate, target and locate-box
-     overlays next to every answer's probabilities. Give the user
-     `result.report` when they want to see why Jev chose what it did.
+     view of each step: the screenshot with candidate and target overlays next
+     to every answer's probabilities (captured locally for the report without
+     sending images to Gemini Decision 2). Give the user `result.report` when
+     they want to see why each step chose what it did.
    - `deadlineMs` (120 s) / `pageTimeoutMs` (15 s): the run and each page op
      are time-bounded; a timeout escalates with a `timeout:` or `… timed out`
      reason instead of hanging.
    - `verify`: test URL, dialog text or a DOM fact — the thing the goal is
      about. A verify on a heading passes early (link clicked, navigation not
-     yet committed) and a verify blind to modals makes Jev loop past a done
-     state.
-5. Branch on `result.status` — configuration failures return immediately;
-   handle missing credentials with step 1's one-time question. Other backend
-   failures may retry once and appear in timings:
+     yet committed) and a verify blind to modals makes the loop continue past a
+     done state.
+5. Branch on `result.status` — configuration failures and unsupported
+   screenshot/Box requests return immediately; handle missing credentials with
+   step 1's one-time question. Other backend failures may retry once and appear
+   in timings:
 
    | status | meaning | you |
    | --- | --- | --- |
-   | `done` | Jev claims visible evidence; `verified` true when your verify passed | read the page and report |
-   | `escalate` | missing credentials, login/2FA, payment, upload, delete words, free text, low confidence, target missing, two action errors, deadline/page timeout | `result.reason` names it; for missing credentials use step 1, `handOff` for login, or continue the user's goal with plain ego calls |
-   | `blocked` | Jev reports stuck: dead end, nothing offered advances the goal | reason about the page yourself (e.g. the docs have no such page) |
+   | `done` | Gemini Decision 2 claims visible evidence; `verified` true when your verify passed | read the page and report |
+   | `escalate` | missing `GEMINI_API_KEY`, screenshot/Box locate requested, login/2FA, payment, upload, delete words, free text, low confidence, target missing, two action errors, deadline/page timeout | `result.reason` names it; for missing credentials use step 1, `handOff` for login, or continue the user's goal with plain ego calls |
+   | `blocked` | model reports stuck: dead end, nothing offered advances the goal | reason about the page yourself (e.g. the docs have no such page) |
    | `max_steps` | loop bound hit | inspect `result.trace` |
 
    `result.trace` is per-step `{op, ref, name, opConfidence, targetConfidence}`;
    `result.snapshot` is the last a11y tree. `result.timings` records where the
    time went: `timings.steps` per phase (snapshotMs / domMs / askMs / actMs /
-   verifyMs / stepMs) and `timings.llmCalls`, one entry per System One request
-   (`{seq, step, kind, ms, ok, model, usage}` — retries and option_retry
-   included; `timings.model` names the serving model version, e.g.
-   `jev-1.16.0`). `timings.planner` names the driving agent — env detection
-   only finds the harness, so pass `planner: "<harness>/<model>"` (your own
-   model id) for full attribution. Show the user the latency table once the
-   loop exits:
+   verifyMs / stepMs) and `timings.llmCalls`, one entry per Gemini Decisions
+   request (`{seq, step, kind, ms, ok, model, usage}` — retries and
+   option_retry included; `timings.model` reports `gemini-decision-2`).
+   `timings.planner` names the driving agent — env detection only finds the
+   harness, so pass `planner: "<harness>/<model>"` (your own model id) for full
+   attribution. Show the user the latency table once the loop exits:
 
    ```js
+   const { join } = await import("node:path");
+   const { pathToFileURL } = await import("node:url");
    const { formatTimings } = await import(
-     `file://${SKILL_DIR}/scripts/jev-loop.ts`
+     pathToFileURL(join(SKILL_DIR, "scripts", "jev-loop.ts")).href
    );
    console.log(formatTimings(result));
    ```
 
-   If the default backend cannot resolve credentials, `runJevLoop` also stops
-   before page/recording calls: `escalate`, `steps: 0`, empty timing step and
-   LLM call arrays. That configuration check is not a model request.
+   If the default backend cannot resolve `GEMINI_API_KEY`, `runJevLoop` also
+   stops before page/recording calls: `escalate`, `steps: 0`, empty timing step
+   and LLM call arrays. That configuration check is not a model request.
 
 With `record` on, `result.record` holds `network` (one entry per XHR / fetch /
 document request, tagged with the `step` whose action caused it) and `cookies`
@@ -178,8 +190,8 @@ module) or query the arrays directly. Recorded endpoints can be replayed with
 `page.fetch()`, which carries the page's cookies.
 
 Done when the page state your goal describes is confirmed by `verify` or your
-own `page.evaluate` — Jev's `done` is a claim, the check is yours. Complete
-TaskSpace cleanup exactly once under the guide's user ownership and
+own `page.evaluate` — the model's `done` is a claim, the check is yours.
+Complete TaskSpace cleanup exactly once under the guide's user ownership and
 `finish({ keep })` rules; an error or user handoff is not successful completion.
 
 ## Gotchas
@@ -190,12 +202,16 @@ TaskSpace cleanup exactly once under the guide's user ownership and
   opened: click/hover the parent first, then enter the loop. `select` on a
   `dN` target escalates by design.
 - A search box's autocomplete dropdown can cover its submit button: the
-  click fails twice and escalates. Jev has no "press Enter"; finish with
+  click fails twice and escalates. The loop has no "press Enter"; finish with
   `page.press(<field>, "Enter")` yourself.
-- Jev will click "Continue with Google" on a login page; keep login pages out
-  of the loop or `handOff` first.
+- The model may click "Continue with Google" on a login page; keep login pages
+  out of the loop or `handOff` first.
 - Semantic filtering ("not in the list → switch to All") is planner work; a
   `blocked` there is correct, not a bug.
+- Each `choice` question sent to Google Decisions API is automatically capped
+  at 255 options (preserving highest-priority elements and fallback keys like
+  `none` / `page`), and `noul` probabilities across `[0, 1]` inclusive
+  (including `0` and `1`) are accepted cleanly.
 
 ## Reference
 
