@@ -2,22 +2,22 @@
 
 Each step ends on the check in its last sentence.
 
-1. **Gates.** `npm run typecheck && npm test` pass, and
-   `node docs/bench/eval/run.mjs 5` prints PASS for every case. If Google
-   changed its home page, recapture first (see
-   [Decision eval](bench/README.md#decision-eval)) and recheck `expect`.
+1. **Gates.** `npm run typecheck` and `npm test` pass. The material under
+   `docs/bench/` is retained as upstream ego-jev (TypeSafe) historical baseline
+   data and is not a release gate for the current Gemini backend.
 2. **Version.** Bump `skills/ego-gemini/SKILL.md` `metadata.version`,
    `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`;
    `test/release.test.ts` fails until all three agree. Minor for new options or
    behavior changes, patch for fixes.
 3. **Docs.** README, SKILL.md and `skills/ego-gemini/reference.md` describe every
-   changed behavior. Check each claim about TypeSafe API behavior (models,
-   headers, question types) against docs.typesafe.ai before writing it.
-4. **Notes.** Draft release notes in the format of the previous release
-   (`gh release view <last-tag> --json body -q .body`): Added / Changed /
-   Fixed, a test count and the eval results.
-5. **Publish.** Commit with `ai-commit generate`, fast-forward `main` (it may
-   be checked out in another worktree; leave its untracked files alone), tag
+   changed behavior. Check claims about Google Gemini Decisions API behavior
+   (endpoint, model, headers, question types, response fields) against Google's
+   current Gemini API documentation before writing them.
+4. **Notes.** Draft release notes with Added / Changed / Fixed, the test count
+   and any current Gemini verification results. Do not present the upstream
+   ego-jev benchmark table as a measurement of this fork.
+5. **Publish.** Commit with a clear message, fast-forward `main` (it may be
+   checked out in another worktree; leave its untracked files alone), tag
    `vX.Y.Z` on that commit, `git push origin main vX.Y.Z`, then
    `gh release create vX.Y.Z --notes-file <notes> --verify-tag`. CI on `main`
    is green.

@@ -27,17 +27,18 @@ test/demo requests, never the default entry or a missing-key fallback.
 
 `npm test` runs Node regression tests with mocked Pages and model/network
 responses; `npm run typecheck` checks the TypeScript contract. They do not
-prove a live browser or real Jev service works. In the repository, the
-[decision eval](../../docs/bench/README.md#decision-eval) replays recorded
-pages against the real Jev and scores the loop's chosen action.
+prove a live browser or real Google Gemini Decision 2 service works. The
+material under [docs/bench](../../docs/bench/README.md) is retained as
+**upstream ego-jev original baseline data** (TypeSafe Jev era), not a current
+Gemini backend release gate.
 
 For an explicitly requested browser mechanics demo, run from this skill's
 directory: `ego-browser nodejs < scripts/selftest.mjs`. The selftest injects
-scripted mock decisions, so it needs no Jev backend key and sends no model
+scripted mock decisions, so it needs no Gemini backend key and sends no model
 requests. It **does** require ego-browser, creates a TaskSpace, navigates to
 `https://httpbin.org/forms/post`, fills demo values and mutates the page DOM.
 It depends on that external site and browser connectivity; it is not an
-offline test and does not validate real Jev authentication, decisions or
+offline test and does not validate real Gemini authentication, decisions or
 service latency. Follow `ego-browser`'s ownership and cleanup rules for that
 explicit test task.
 

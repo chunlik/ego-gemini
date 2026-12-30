@@ -2,7 +2,8 @@
   "name": "ego-gemini",
   "description": "ego-gemini — a Google Gemini Decision 2 inner-loop skill for ego-browser.",
   "owner": {
-    "name": "ZephyrDeng"
+    "name": "chunlik",
+    "url": "https://github.com/chunlik"
   },
   "plugins": [
     {

@@ -2,6 +2,13 @@
   "name": "ego-gemini",
   "private": true,
   "type": "module",
+  "description": "ego-gemini — an ego lite browser-automation skill using Google Gemini Decision 2 direct Decisions API.",
+  "license": "MIT",
+  "homepage": "https://github.com/chunlik/ego-gemini#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chunlik/ego-gemini.git"
+  },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p ."

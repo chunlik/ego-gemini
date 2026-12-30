@@ -1,4 +1,5 @@
-// Record eval fixtures: one Jev decision point per case. Runs inside ego lite:
+// HISTORICAL UPSTREAM CAPTURE HARNESS (ego-jev / TypeSafe baseline).
+// Record eval fixtures: one upstream Jev decision point per case. Runs inside ego lite:
 //   ego-browser nodejs -e "await import('file://$PWD/docs/bench/eval/capture.mjs')"
 // Optionally set globalThis.EVAL_ONLY = "<case>" in the -e string first.
 // For each case it opens the page, runs `setup` with plain ego calls, then
@@ -6,7 +7,7 @@
 // earlier steps (they act on the real page, so Jev's history is real); the
 // last step gets a stub "escalate" so nothing more is clicked. Every step's
 // observations — snapshot, url, in-page evaluate results, screenshot — go to
-// cases/<name>/, which run.mjs replays against the real Jev.
+// cases/<name>/, which run.mjs replays against the configured backend.
 // case.json keeps a hand-written `expect`; recapturing preserves it, but refs
 // may shift, so re-check `expect` against the new page.json.
 const HERE = new URL(".", import.meta.url).pathname;

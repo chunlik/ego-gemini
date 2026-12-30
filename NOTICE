@@ -1,0 +1,24 @@
+NOTICE
+======
+
+ego-gemini
+Copyright (c) 2026 chunlik and contributors
+
+This repository is a derivative fork of ego-jev:
+  https://github.com/ZephyrDeng/ego-jev
+  Copyright (c) 2026 ZephyrDeng
+  Licensed under the MIT License (see LICENSE).
+
+The original MIT LICENSE and ZephyrDeng copyright notice are preserved
+unchanged. ego-gemini keeps the upstream ego(lite) browser-control loop, dN
+element detection and safety-escalation architecture, and adapts the decision
+backend to Google's gemini-decision-2 Decisions API.
+
+Upstream project acknowledgements retained from ego-jev:
+- browser-use/jev-ultrafast: https://github.com/browser-use/jev-ultrafast
+- ego lite (Citro Labs): https://lite.ego.app/
+
+Modification notice: this fork changes the default backend to the direct
+Google Gemini Decisions REST API, removes the requirement for third-party
+aggregator credentials, and adds compatibility safeguards documented in
+README.md and skills/ego-gemini/reference.md.

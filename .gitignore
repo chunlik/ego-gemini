@@ -1,1 +1,30 @@
 node_modules/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+secrets.env
+**/secrets.env
+
+# Local outputs and generated artifacts
+artifacts/
+coverage/
+.vitest/
+*.tsbuildinfo
+*.tmp
+*.download
+*.bak
+*.log
+
+# Debug reports and recordings
+debugDir/
+debug-report/
+report.html
+jev-*.jsonl
+step-*.request.json
+
+# OS noise
+.DS_Store
+Thumbs.db
+Desktop.ini

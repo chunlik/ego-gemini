@@ -1,5 +1,19 @@
+// Upstream ego-jev historical baseline script (TypeSafe-era comparison).
+// Retained for traceability with docs/bench/README.md; this is NOT the current
+// Gemini backend. Reproduces the one-shot LLM comparison via Vercel AI Gateway.
 import fs from "node:fs";
-const env = Object.fromEntries(fs.readFileSync(process.env.HOME + "/.config/ego-jev/secrets.env", "utf8").split("\n").map(l => l.replace(/^export /, "").match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map(m => [m[1], m[2].replace(/^["']|["']$/g, "")]));
+import os from "node:os";
+import path from "node:path";
+
+const secretsPath = path.join(os.homedir(), ".config", "ego-gemini", "secrets.env");
+const env = fs.existsSync(secretsPath)
+  ? Object.fromEntries(
+      fs.readFileSync(secretsPath, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
+        .map((line) => line.replace(/^export /, "").match(/^([A-Z_]+)=(.*)$/))
+        .filter(Boolean)
+        .map((m) => [m[1], m[2].replace(/^["']|["']$/g, "")]),
+    )
+  : {};
 const snap = fs.readFileSync("docs/bench/snapshot.txt", "utf8");
 const goal = "Fill the pizza order: customer name 'Zephyr Test', telephone 5551234567, e-mail zephyr@example.com, choose Medium size, add Bacon topping, then submit the order";
 const prompt = `Goal: ${goal}\nAlready done: nothing.\nPage snapshot:\n${snap}\nReply with ONLY a JSON object {"op":"fill|click|select","ref":<number>,"value":<string or null>} for the single next action.`;

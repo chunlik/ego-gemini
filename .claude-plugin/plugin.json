@@ -3,11 +3,12 @@
   "version": "0.6.0",
   "description": "Entry point for browser tasks in ego (ego lite): multi-step clicking runs on Google Gemini Decision 2, one typed decision per step; reading, extraction and screenshots stay plain ego calls.",
   "author": {
-    "name": "ZephyrDeng"
+    "name": "ZephyrDeng",
+    "url": "https://github.com/ZephyrDeng"
   },
   "license": "MIT",
-  "homepage": "https://github.com/ZephyrDeng/ego-jev",
-  "repository": "https://github.com/ZephyrDeng/ego-jev",
+  "homepage": "https://github.com/chunlik/ego-gemini",
+  "repository": "https://github.com/chunlik/ego-gemini",
   "keywords": [
     "ego-browser",
     "ego-lite",

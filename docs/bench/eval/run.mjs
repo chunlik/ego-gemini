@@ -1,15 +1,17 @@
-// Replay recorded decision points against the real Jev, no browser needed:
+// HISTORICAL UPSTREAM EVALUATION HARNESS (ego-jev / TypeSafe Jev baseline).
+// Retained under docs/bench for traceability only; not the current ego-gemini
+// release gate. Current fork defaults to direct Google Gemini Decision 2 with
+// GEMINI_API_KEY; the direct backend has no screenshot/Box coordinate-locate
+// format and safely escalates instead.
+//
+// Replay recorded decision points without a browser:
 //   node docs/bench/eval/run.mjs [runs-per-case=3] [case-name...]
-// Each run drives the real runJevLoop (screenshot mode) over a Page replayed
-// from cases/<name>/page.json. Steps before the last replay the recorded
-// `prior` answers; the last step asks the real Jev and its action is scored
-// against case.json `expect`. Exits 1 when any case hits fewer than
-// ceil(2/3 of runs) — Jev is stochastic, one miss in three is noise.
-// Needs TYPESAFE_API_KEY (env or ~/.config/ego-jev/secrets.env), plus
-// ZENMUX_API_KEY to cover the default Gemini route. EVAL_BACKEND=typesafe
-// scores the Jev-only screenshot route. Cases marked `text` in case.json are
-// scored a second time without the screenshot.
-// EGO_JEV_SKILL=<dir> tests another skill copy.
+// Each run drives runJevLoop over a Page replayed from cases/<name>/page.json.
+// Steps before the last replay the recorded `prior` answers; the last step asks
+// the configured backend and its action is scored against case.json `expect`.
+// Exits 1 when any case hits fewer than ceil(2/3 of runs) — one miss in three
+// is treated as noise. Cases marked `text` are scored a second time without
+// the screenshot. EGO_JEV_SKILL=<dir> tests another skill copy.
 const HERE = new URL(".", import.meta.url).pathname;
 const fs = await import("node:fs/promises");
 const skill = process.env.EGO_JEV_SKILL || `${HERE}../../../skills/ego-gemini`;
@@ -35,7 +37,7 @@ for (const name of cases) {
     let hits = 0;
     for (let i = 0; i < runs; i++) {
       const { page, actions } = await replayPage(dir);
-      // Recorded answers drive the scripted steps; the scored last step is real Jev.
+      // Recorded answers drive the scripted steps; the scored last step is the real configured backend.
       const prior = c.prior ?? [];
       const jev = makeAsk({ backend });
       let k = 0;

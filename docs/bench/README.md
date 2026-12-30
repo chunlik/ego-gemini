@@ -1,14 +1,16 @@
-# Benchmark: Jev decision vs one-shot LLM decision
+# Benchmark（上游 ego-jev 原始基準數據）
+
+> **上游 ego-jev 原始基準數據**：以下延遲表、Jev／TypeSafe 量測、原始
+> `runs.json`、snapshot 與決策評測頁面，都是 fork 前上游
+> [`ZephyrDeng/ego-jev`](https://github.com/ZephyrDeng/ego-jev)（TypeSafe
+> System One 版）的原始基準資料，**不是**本 fork `ego-gemini` 直連 Google
+> `gemini-decision-2` 後端的實測結果。保留於此僅供追溯與比較；目前安裝、
+> 設定與行為請以根目錄 [README.md](../../README.md) 為準。
+
+## 原始量測（上游 ego-jev）
 
 Measured 2026-10-07. Task: fill and submit the `https://httpbin.org/forms/post`
 pizza order (3 text fields, 1 radio, 1 checkbox, submit) — 7 steps per run.
-
-```bash
-# Jev loop, 3 runs (needs a TypeSafe or AI Gateway key and ego lite)
-ego-browser nodejs -e "await import('file://$PWD/docs/bench/run.mjs')"
-# Baseline: one LLM call per decision over the same snapshot
-node docs/bench/baseline.mjs anthropic/claude-haiku-4.5 anthropic/claude-sonnet-4.5 openai/gpt-5-mini
-```
 
 | Decision source | Median per decision | Range |
 | --- | --- | --- |
@@ -24,30 +26,16 @@ Limits: the baseline is a single bare chat call per decision (about 540 prompt
 tokens, no screenshot, no agent framework), so it is a lower bound for a real
 agent turn. Accuracy of the baseline decisions is not scored; latency only.
 
-## Decision eval
+## Decision eval（上游歷史資料）
 
-`eval/` scores the loop's chosen action on recorded pages against the real
-Jev, without a browser. Each case under `eval/cases/<name>/` holds one decision
-point: `page.json` (snapshot, URL and in-page results per step), the step
-screenshots, and `case.json` (goal, values, `prior` scripted answers for
-earlier steps, `expect` — the acceptable actions).
+`eval/` 是上游 ego-jev 時期的評測腳本與錄製頁面：每個案例位於
+`eval/cases/<name>/`，包含 `page.json`、截圖與 `case.json`（goal、values、
+`prior` 與 `expect`）。這些檔案保留了原始 Jev／TypeSafe 基準，以及和
+`dN`、舊 `data-ego-jev` 屬性相關的測試資料。
 
-```bash
-# Replay all cases, 3 runs each; exit 1 on a miss. Needs TYPESAFE_API_KEY, plus
-# ZENMUX_API_KEY for the default Gemini screenshot route
-node docs/bench/eval/run.mjs 3
-# The screenshot route used without a ZenMux key (Jev 1.14 only)
-EVAL_BACKEND=typesafe node docs/bench/eval/run.mjs 3
-# Same cases against another skill copy, e.g. the installed one
-EGO_JEV_SKILL=~/.agents/skills/ego-gemini node docs/bench/eval/run.mjs 3
-# Recapture every case from live pages (Google included; needs ego lite)
-ego-browser nodejs -e "await import('file://$PWD/docs/bench/eval/capture.mjs')"
-```
-
-Add a case whenever a real page exposes a decision bug: describe it in
-`eval/cases.mjs`, capture it, then write `expect` in its `case.json` from the
-refs and bounds in `page.json` (a case without `expect` is skipped). Mark it
-`text: true` when the a11y tree names the target, to score text mode too. A pass is
-2 hits in 3 runs. `google-filled` reproduces the v0.5.0 bug — the locate box
-re-pointed the search-button click onto the filled field — and fails on 0.5.0.
-Recapturing keeps `expect` but refs can shift, so recheck it after a capture.
+目前 `ego-gemini` 的預設後端是直連 Google Gemini Decision 2，使用
+`GEMINI_API_KEY`；上游需要的第三方聚合平台金鑰與截圖／Box 路由已不再適用。
+由於直連 API 沒有 Box 座標定位格式，`screenshot: true` 會安全降級為
+`escalate`，因此這個舊 eval harness 不應被當成目前 fork 的發佈閘門或功能
+承諾。若未來要為 Gemini 後端建立新評測，應另建基準並記錄實際模型、日期與
+配額條件。
