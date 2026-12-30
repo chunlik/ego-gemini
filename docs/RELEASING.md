@@ -1,4 +1,4 @@
-# Releasing ego-jev
+# Releasing ego-gemini
 
 Each step ends on the check in its last sentence.
 
@@ -6,11 +6,11 @@ Each step ends on the check in its last sentence.
    `node docs/bench/eval/run.mjs 5` prints PASS for every case. If Google
    changed its home page, recapture first (see
    [Decision eval](bench/README.md#decision-eval)) and recheck `expect`.
-2. **Version.** Bump `skills/ego-jev/SKILL.md` `metadata.version`,
+2. **Version.** Bump `skills/ego-gemini/SKILL.md` `metadata.version`,
    `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`;
    `test/release.test.ts` fails until all three agree. Minor for new options or
    behavior changes, patch for fixes.
-3. **Docs.** README, SKILL.md and `skills/ego-jev/reference.md` describe every
+3. **Docs.** README, SKILL.md and `skills/ego-gemini/reference.md` describe every
    changed behavior. Check each claim about TypeSafe API behavior (models,
    headers, question types) against docs.typesafe.ai before writing it.
 4. **Notes.** Draft release notes in the format of the previous release
@@ -23,6 +23,6 @@ Each step ends on the check in its last sentence.
    is green.
 6. **Read back.** `gh release view vX.Y.Z` is Latest and not a draft; the
    version at the tag reads back through `gh api .../contents/...?ref=vX.Y.Z`.
-7. **Local install.** `npx skills update ego-jev -g`, then
-   `diff -r ~/.agents/skills/ego-jev skills/ego-jev` shows no difference.
+7. **Local install.** `npx skills update ego-gemini -g`, then
+   `diff -r ~/.agents/skills/ego-gemini skills/ego-gemini` shows no difference.
    Already-open agent sessions keep the old SKILL.md until restarted.

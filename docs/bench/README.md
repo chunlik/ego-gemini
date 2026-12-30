@@ -39,7 +39,7 @@ node docs/bench/eval/run.mjs 3
 # The screenshot route used without a ZenMux key (Jev 1.14 only)
 EVAL_BACKEND=typesafe node docs/bench/eval/run.mjs 3
 # Same cases against another skill copy, e.g. the installed one
-EGO_JEV_SKILL=~/.agents/skills/ego-jev node docs/bench/eval/run.mjs 3
+EGO_JEV_SKILL=~/.agents/skills/ego-gemini node docs/bench/eval/run.mjs 3
 # Recapture every case from live pages (Google included; needs ego lite)
 ego-browser nodejs -e "await import('file://$PWD/docs/bench/eval/capture.mjs')"
 ```

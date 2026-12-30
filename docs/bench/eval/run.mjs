@@ -12,7 +12,7 @@
 // EGO_JEV_SKILL=<dir> tests another skill copy.
 const HERE = new URL(".", import.meta.url).pathname;
 const fs = await import("node:fs/promises");
-const skill = process.env.EGO_JEV_SKILL || `${HERE}../../../skills/ego-jev`;
+const skill = process.env.EGO_JEV_SKILL || `${HERE}../../../skills/ego-gemini`;
 const { runJevLoop, preflightJev, makeAsk } = await import(`file://${skill}/scripts/jev-loop.ts`);
 const { replayPage, matches } = await import(`file://${HERE}replay.mjs`);
 

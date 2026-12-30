@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ASK_META, askGemini, makeAsk, preflightJev, runJevLoop } from "./jev-loop.ts";
+import { ASK_META, askGemini, buildQuestions, makeAsk, preflightJev, runJevLoop } from "./jev-loop.ts";
 import type { Answers, Ask, BackendOptions, Page, Questions } from "./jev-loop.ts";
 
 const state = { goal: "Search", url: "https://example.test/", elements: [], values: {}, history: [] };
@@ -225,6 +225,52 @@ describe("Gemini Decision 2 direct API and credential lookup", () => {
     });
   });
 
+  it("reads Windows ego-gemini secrets.env (CRLF, comments, export, quotes) and prefers it over ego-jev", async () => {
+    vi.stubEnv("HOME", undefined);
+    vi.stubEnv("USERPROFILE", configHome);
+    const geminiDir = join(configHome, ".config", "ego-gemini");
+    const jevDir = join(configHome, ".config", "ego-jev");
+    mkdirSync(geminiDir, { recursive: true });
+    mkdirSync(jevDir, { recursive: true });
+    writeFileSync(
+      join(geminiDir, "secrets.env"),
+      "# comment line\r\n\r\nexport GEMINI_API_KEY='synthetic-ego-gemini-key'\r\n",
+    );
+    writeFileSync(join(jevDir, "secrets.env"), 'GEMINI_API_KEY="synthetic-ego-jev-key"\r\n');
+    network.mockResolvedValue(geminiResponse());
+    await makeAsk()(state, questions);
+    expect(network.mock.calls[0][1]?.headers).toMatchObject({
+      "x-goog-api-key": "synthetic-ego-gemini-key",
+    });
+  });
+
+  it("falls back to ego-jev secrets.env when ego-gemini has no GEMINI_API_KEY", async () => {
+    vi.stubEnv("HOME", undefined);
+    vi.stubEnv("USERPROFILE", configHome);
+    const geminiDir = join(configHome, ".config", "ego-gemini");
+    const jevDir = join(configHome, ".config", "ego-jev");
+    mkdirSync(geminiDir, { recursive: true });
+    mkdirSync(jevDir, { recursive: true });
+    writeFileSync(join(geminiDir, "secrets.env"), "# no key here\r\nOTHER=value\r\n");
+    writeFileSync(join(jevDir, "secrets.env"), "GEMINI_API_KEY=synthetic-jev-fallback\r\n");
+    network.mockResolvedValue(geminiResponse());
+    await makeAsk()(state, questions);
+    expect(network.mock.calls[0][1]?.headers).toMatchObject({
+      "x-goog-api-key": "synthetic-jev-fallback",
+    });
+  });
+
+  it("never leaks the API key in request errors or preflight output", async () => {
+    const secret = "synthetic-key-must-not-leak";
+    vi.stubEnv("GEMINI_API_KEY", secret);
+    network.mockImplementation(async () => new Response(`bad key ${secret}`, { status: 401 }));
+    await expect(askGemini(state, questions)).rejects.toThrow("gemini decisions 401");
+    await expect(askGemini(state, questions)).rejects.not.toThrow(secret);
+    const ready = await preflightJev();
+    expect(ready).toEqual({ ok: true, backend: "gemini" });
+    expect(JSON.stringify(ready)).not.toContain(secret);
+  });
+
   it("prefers GEMINI_API_KEY from process.env over secrets.env", async () => {
     vi.stubEnv("GEMINI_API_KEY", "synthetic-env-priority");
     const secretsDir = join(configHome, ".config", "ego-jev");
@@ -292,6 +338,45 @@ describe("three safety protections", () => {
     expect(plainKeys).toHaveLength(255);
     expect(plainKeys[0]).toBe("k1");
     expect(plainKeys[254]).toBe("k255");
+  });
+
+  it("safeguard 1: keeps in-viewport candidates when more than 255 are offered", async () => {
+    network.mockResolvedValue(geminiResponse());
+    const candidates = Array.from({ length: 300 }, (_, i) => ({
+      ref: i + 1,
+      role: "button",
+      name: `Button ${i + 1}`,
+      context: "",
+      actionable: true,
+      inViewport: i >= 200, // refs 201..300 are in the viewport
+    }));
+    const qs = buildQuestions(candidates, {});
+    await askGemini(state, qs);
+    const body = JSON.parse(String(network.mock.calls[0][1]?.body));
+    const keys = new Set(Object.keys(body.questions.target_click.criteria));
+    expect(keys.size).toBe(255);
+    for (let i = 201; i <= 300; i++) expect(keys.has(String(i))).toBe(true);
+    expect(keys.has("none")).toBe(true);
+    expect(keys.has("155")).toBe(false);
+  });
+
+  it("safeguard 1: choice with one option gets a safe fallback; zero options or only a fallback escalates without fetch", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "synthetic-key");
+    network.mockResolvedValue(geminiResponse());
+    await askGemini(state, {
+      single: { type: "choice", instructions: "Pick", criteria: { only: "the only button" } },
+    });
+    const body = JSON.parse(String(network.mock.calls[0][1]?.body));
+    expect(Object.keys(body.questions.single.criteria).sort()).toEqual(["none", "only"]);
+
+    network.mockClear();
+    await expect(askGemini(state, {
+      empty: { type: "choice", instructions: "Pick", criteria: {} },
+    })).rejects.toMatchObject({ code: "JEV_INVALID_CHOICE" });
+    await expect(askGemini(state, {
+      only_fallback: { type: "choice", instructions: "Pick", criteria: { none: "nothing fits" } },
+    })).rejects.toMatchObject({ code: "JEV_INVALID_CHOICE" });
+    expect(network).not.toHaveBeenCalled();
   });
 
   it("safeguard 2: handles noul values across [0, 1] inclusive (exact 0 and exact 1) without errors", async () => {

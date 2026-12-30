@@ -337,8 +337,10 @@ describe("createRecorder dir persistence", () => {
     expect(lines.map((l) => l.kind)).toEqual(["request", "cookies"]);
     expect(lines[0].url).not.toContain("zzz");
     expect(lines[1].after[0].value).toBeUndefined();
-    expect((await stat(out.file!)).mode & 0o777).toBe(0o600);
-    expect((await stat(dir)).mode & 0o777).toBe(0o700);
+    if (process.platform !== "win32") {
+      expect((await stat(out.file!)).mode & 0o777).toBe(0o600);
+      expect((await stat(dir)).mode & 0o777).toBe(0o700);
+    }
   });
 
   it("given no dir, then nothing is written and file is undefined", async () => {

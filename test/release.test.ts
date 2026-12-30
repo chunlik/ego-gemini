@@ -7,10 +7,10 @@ const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "u
 
 describe("release metadata", () => {
   it("SKILL.md, plugin.json and marketplace.json carry the same version", () => {
-    const skill = read("skills/ego-jev/SKILL.md").match(/^\s+version:\s*"([^"]+)"/m)?.[1];
+    const skill = read("skills/ego-gemini/SKILL.md").match(/^\s+version:\s*"([^"]+)"/m)?.[1];
     const plugin = JSON.parse(read(".claude-plugin/plugin.json")).version;
     const market = JSON.parse(read(".claude-plugin/marketplace.json")).plugins
-      .find((p: { name: string }) => p.name === "ego-jev")?.version;
+      .find((p: { name: string }) => p.name === "ego-gemini")?.version;
     expect(skill).toMatch(/^\d+\.\d+\.\d+$/);
     expect({ plugin, market }).toEqual({ plugin: skill, market: skill });
   });

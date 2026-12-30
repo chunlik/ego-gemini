@@ -1,13 +1,13 @@
 // ego runs scripts in / without the shell env: locate the repo from this file.
 const REPO = new URL("../..", import.meta.url).pathname;
-const SKILL_DIR = `${REPO}skills/ego-jev`;
+const SKILL_DIR = `${REPO}skills/ego-gemini`;
 const fs = await import("node:fs/promises");
 const { preflightJev, runJevLoop, formatTimings } = await import(`file://${SKILL_DIR}/scripts/jev-loop.ts`);
 const ready = await preflightJev({});
 console.log({ ...ready });
 if (!ready.ok) throw new Error("preflight failed");
 
-const task = await taskSpace("ego-jev benchmark");
+const task = await taskSpace("ego-gemini benchmark");
 console.log({ spaceId: task.spaceId });
 const page = task.page("p1");
 const goal = "Fill the pizza order: customer name, telephone and e-mail, choose Medium size, add Bacon topping, then submit the order";

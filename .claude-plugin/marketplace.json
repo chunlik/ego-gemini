@@ -1,15 +1,15 @@
 {
-  "name": "ego-jev",
-  "description": "ego-jev — a Jev (TypeSafe System One) inner-loop skill for ego-browser.",
+  "name": "ego-gemini",
+  "description": "ego-gemini — a Google Gemini Decision 2 inner-loop skill for ego-browser.",
   "owner": {
     "name": "ZephyrDeng"
   },
   "plugins": [
     {
-      "name": "ego-jev",
+      "name": "ego-gemini",
       "source": "./",
       "version": "0.6.0",
-      "description": "Entry point for browser tasks in ego (ego lite): multi-step clicking runs on Jev (TypeSafe System One), one ~0.4 s typed decision per step; reading, extraction and screenshots stay plain ego calls."
+      "description": "Entry point for browser tasks in ego (ego lite): multi-step clicking runs on Google Gemini Decision 2, one typed decision per step; reading, extraction and screenshots stay plain ego calls."
     }
   ]
 }

@@ -3,6 +3,8 @@
 // are mocked, no ego-browser or API key needed. Run: npx vitest run
 
 import { describe, it, expect } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Answers, Ask, CdpEvent, Page } from "./jev-loop.ts";
 import {
   runJevLoop,
@@ -267,8 +269,8 @@ describe("runJevLoop timings", () => {
       return answers[Math.min(n++, answers.length - 1)]!;
     };
     const fs = await import("node:fs");
-    const dir = fs.mkdtempSync("/tmp/ego-jev-shot-");
-    const shot = `${dir}/shot.png`;
+    const dir = fs.mkdtempSync(join(tmpdir(), "ego-jev-shot-"));
+    const shot = join(dir, "shot.png");
     fs.writeFileSync(shot, fs.readFileSync(new URL("./fixture-800x600.png", import.meta.url)));
     page.screenshot = async () => shot;
     try {
@@ -303,8 +305,8 @@ describe("runJevLoop timings", () => {
     let n = 0;
     const ask: Ask = async () => answers[Math.min(n++, answers.length - 1)]!;
     const fs = await import("node:fs");
-    const dir = fs.mkdtempSync("/tmp/ego-jev-shot-");
-    const shot = `${dir}/shot.png`;
+    const dir = fs.mkdtempSync(join(tmpdir(), "ego-jev-shot-"));
+    const shot = join(dir, "shot.png");
     fs.writeFileSync(shot, fs.readFileSync(new URL("./fixture-800x600.png", import.meta.url)));
     page.screenshot = async () => shot;
     try {
@@ -320,8 +322,8 @@ describe("runJevLoop timings", () => {
 
   it("given screenshot mode on a tiny viewport, when the image is under 280px, then it escalates without asking", async () => {
     const page = mockPage({ screenshot: async () => {
-      const dir = await import("node:fs").then((fs) => fs.mkdtempSync("/tmp/ego-jev-tiny-"));
-      const p = `${dir}/tiny.png`;
+      const dir = await import("node:fs").then((fs) => fs.mkdtempSync(join(tmpdir(), "ego-jev-tiny-")));
+      const p = join(dir, "tiny.png");
       const png = Buffer.alloc(64);
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);
       Buffer.from([0, 0, 0, 0xc8]).copy(png, 16); // w=200
@@ -629,8 +631,8 @@ describe("runJevLoop timeouts", () => {
 describe("runJevLoop visual debug report", () => {
   const withShot = async (fn: (dir: string, shot: string) => Promise<void>) => {
     const fs = await import("node:fs");
-    const dir = fs.mkdtempSync("/tmp/ego-jev-dbg-");
-    const shot = `${dir}/shot.png`;
+    const dir = fs.mkdtempSync(join(tmpdir(), "ego-jev-dbg-"));
+    const shot = join(dir, "shot.png");
     fs.writeFileSync(shot, fs.readFileSync(new URL("./fixture-800x600.png", import.meta.url)));
     try { await fn(dir, shot); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
@@ -675,12 +677,13 @@ describe("runJevLoop visual debug report", () => {
         seen.push(state.screenshot, assets, state.elements.map((e) => (e as { pos?: string }).pos));
         return answers[Math.min(n++, 1)]!;
       };
-      const r = await runJevLoop(page, { goal: "x", ask, debugDir: `${dir}/dbg`, verifyRecheckMs: 0 });
+      const dbgDir = join(dir, "dbg");
+      const r = await runJevLoop(page, { goal: "x", ask, debugDir: dbgDir, verifyRecheckMs: 0 });
       expect(r.status).toBe("done");
       expect(seen.filter(Boolean).flat().filter(Boolean)).toEqual([]);
-      expect(r.report).toBe(`${dir}/dbg/report.html`);
-      expect(fs.existsSync(`${dir}/dbg/step-01.png`)).toBe(true);
-      const req = JSON.parse(fs.readFileSync(`${dir}/dbg/step-01.request.json`, "utf8"));
+      expect(r.report).toBe(join(dbgDir, "report.html"));
+      expect(fs.existsSync(join(dbgDir, "step-01.png"))).toBe(true);
+      const req = JSON.parse(fs.readFileSync(join(dbgDir, "step-01.request.json"), "utf8"));
       expect(req.state.goal).toBe("x");
       expect(req.questions.op.type).toBe("choice");
       expect(req.assets).toEqual({});
@@ -697,8 +700,8 @@ describe("runJevLoop visual debug report", () => {
 describe("runJevLoop low-confidence click with a locate box", () => {
   const run = async (locateConfidence: number) => {
     const fs = await import("node:fs");
-    const dir = fs.mkdtempSync("/tmp/ego-jev-lowconf-");
-    const shot = `${dir}/shot.png`;
+    const dir = fs.mkdtempSync(join(tmpdir(), "ego-jev-lowconf-"));
+    const shot = join(dir, "shot.png");
     fs.writeFileSync(shot, fs.readFileSync(new URL("./fixture-800x600.png", import.meta.url)));
     const mouse: { x: number; y: number }[] = [];
     const refs: string[] = [];
@@ -745,8 +748,8 @@ describe("runJevLoop low-confidence click with a locate box", () => {
 describe("runJevLoop locate box vs an explicit click id", () => {
   const run = async (snap: string, bounds: unknown[]) => {
     const fs = await import("node:fs");
-    const dir = fs.mkdtempSync("/tmp/ego-jev-explicit-");
-    const shot = `${dir}/shot.png`;
+    const dir = fs.mkdtempSync(join(tmpdir(), "ego-jev-explicit-"));
+    const shot = join(dir, "shot.png");
     fs.writeFileSync(shot, fs.readFileSync(new URL("./fixture-800x600.png", import.meta.url)));
     const refs: string[] = [];
     const page = mockPage({ snapshot: async () => snap, click: async (sel: string) => { refs.push(sel); } });

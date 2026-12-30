@@ -1,6 +1,6 @@
-<img src="docs/banner.svg" alt="ego-jev · ego lite × TypeSafe" width="100%" />
+<img src="docs/banner.svg" alt="ego-gemini · ego lite × Google Gemini Decision 2" width="100%" />
 
-# ego-jev
+# ego-gemini
 
 [![skills.sh](https://skills.sh/b/ZephyrDeng/ego-jev)](https://skills.sh/ZephyrDeng/ego-jev)
 [![release](https://img.shields.io/github/v/release/ZephyrDeng/ego-jev)](https://github.com/ZephyrDeng/ego-jev/releases)
@@ -19,10 +19,11 @@ your sessions and your logins.
 
 ## How it works
 
-ego executes; Jev decides. Each step: snapshot → number the interactive
-elements → one [System One](https://docs.typesafe.ai/introduction) call picks
-the operation *and* its target in the same request → ego clicks, fills or
-selects. One decision, one network round trip, ~0.4 s.
+ego executes; Google Gemini Decision 2 decides. Each step: snapshot → number
+the interactive elements → one direct Google Decisions API call
+(`POST https://generativelanguage.googleapis.com/v1beta/decisions`, model
+`gemini-decision-2`) picks the operation *and* its target in the same request
+→ ego clicks, fills or selects.
 
 ```text
 @2  textbox   "Customer name"
@@ -62,9 +63,10 @@ What it also does:
   with a timeout reason.
 
 What it never does: Jev does not type free text and does not touch login,
-payment or captcha. It reads screenshots only when you opt in (`screenshot:
-true`, needs a TypeSafe key), which lets it click unlabeled visual targets —
-canvas cells, map pins, icon glyphs — via a Box locate answer. Everything else comes back to the agent that called it.
+payment or captcha. The direct Google Gemini Decision 2 API has no Box
+coordinate-locate format, so `screenshot: true` safely returns `escalate`
+with a clear reason for the caller AI to handle with native ego-browser tools.
+Everything else comes back to the agent that called it.
 
 ## Demo
 
@@ -76,7 +78,7 @@ user explicitly requests a test/demo, including when no backend key is set.
 Four Jev decisions on a live form — each step numbers the elements, picks an
 operation and target in one call, then ego executes it:
 
-<img src="docs/demo.gif" alt="ego-jev loop: snapshot, number elements, Jev picks op and target, ego fills and clicks" width="100%" />
+<img src="docs/demo.gif" alt="ego-gemini loop: snapshot, number elements, Jev picks op and target, ego fills and clicks" width="100%" />
 
 ([`docs/demo.mp4`](docs/demo.mp4) for a crisper version.)
 
@@ -90,21 +92,23 @@ operation and target in one call, then ego executes it:
 
    Claude Code plugin and `gh skill install ZephyrDeng/ego-jev` work too.
 
-2. Put one backend key in `~/.config/ego-jev/secrets.env`
-   (`export NAME=value`):
-   - `TYPESAFE_API_KEY` from [console.typesafe.ai](https://console.typesafe.ai)
-     — fastest, ~300–550 ms/step, $5 monthly credit without a card, or
-   - `AI_GATEWAY_API_KEY` for Jev through the Vercel AI Gateway.
-
-   Optional: add `ZENMUX_API_KEY` and `screenshot: true` steps are decided by
-   Gemini Decision 2 through ZenMux, which then receives the screenshots.
+2. Put `GEMINI_API_KEY` from Google AI Studio in the runtime environment,
+   or in `~/.config/ego-gemini/secrets.env` (preferred) / 
+   `~/.config/ego-jev/secrets.env` (`GEMINI_API_KEY=xxx` or
+   `export GEMINI_API_KEY=xxx`; quotes, comments and Windows CRLF are
+   supported). On Windows this is `<USERPROFILE>\.config\ego-gemini\secrets.env`
+   first, then `<USERPROFILE>\.config\ego-jev\secrets.env`.
 
 3. In `ego-browser nodejs`, run preflight **before** creating a TaskSpace or
    navigating a Page. It uses the same credential lookup as the real backend
    and returns only readiness, route and safe guidance, never the key:
 
    ```js
-   const { preflightJev } = await import(`file://${SKILL_DIR}/scripts/jev-loop.ts`);
+   const { join } = await import("node:path");
+   const { pathToFileURL } = await import("node:url");
+   const { preflightJev } = await import(
+     pathToFileURL(join(SKILL_DIR, "scripts", "jev-loop.ts")).href
+   );
    const backendOptions = {}; // use the task's supplied options, if any
    const ready = await preflightJev(backendOptions);
    if (ready.ok) {
@@ -115,7 +119,7 @@ operation and target in one call, then ego executes it:
    ```
 
    Handle `ready.ok: false` by pausing the Jev branch and asking the user once
-   whether they want to configure a TypeSafe / Vercel key securely on this
+   whether they want to configure a `GEMINI_API_KEY` securely on this
    machine, can identify an existing configuration location, or prefer plain
    ego-browser. Never request or print a plaintext key or automatically
    change real configuration. While awaiting the answer, create no TaskSpace
@@ -126,20 +130,25 @@ operation and target in one call, then ego executes it:
    and ownership; do not switch to an author test page.
 
    When the user says a key already exists or is now configured, use the
-   supported [lookup](skills/ego-jev/reference.md#backend-and-keys) without
+   supported [lookup](skills/ego-gemini/reference.md#backend-and-keys) without
    exposing its value. Recreate any cached `makeAsk` instance or use fresh
    backend options, then rerun preflight in the actual `ego-browser nodejs`
    runtime; shell configuration alone may not reach it. Continue to step 4
    only after `ready.ok: true`; otherwise keep Jev paused and report safe
-   guidance without repeating the question or busy waiting. Preflight checks
-   key resolvability, not real Jev availability or key validity.
+   guidance without repeating the question or busy waiting. Preflight only
+   checks whether `GEMINI_API_KEY` resolves, not its validity or Google API
+   availability.
 
 4. Create/resume the task's one TaskSpace and starting Page under the
    `ego-browser` ownership rules, using the user's target. Bind `userGoal`,
    `providedValues` and `verifyUserGoal` from that task, then call the loop:
 
    ```js
-   const { runJevLoop } = await import(`file://${SKILL_DIR}/scripts/jev-loop.ts`);
+   const { join } = await import("node:path");
+   const { pathToFileURL } = await import("node:url");
+   const { runJevLoop } = await import(
+     pathToFileURL(join(SKILL_DIR, "scripts", "jev-loop.ts")).href
+   );
    const result = await runJevLoop(page, {
      ...backendOptions,
      goal: userGoal,
@@ -149,13 +158,15 @@ operation and target in one call, then ego executes it:
    ```
 
    Add `record: true` to also get `result.record` (requests per step, cookie
-   diff); see [Record](skills/ego-jev/reference.md#record-opt-in). Add
-   `screenshot: true` for canvas/icon targets, or `debugDir: "/abs/dir"` for a
-   visual decision report; see [Debug report](skills/ego-jev/reference.md#debug-report).
+   diff); see [Record](skills/ego-gemini/reference.md#record-opt-in). Add
+   `debugDir: "/abs/dir"` for a visual decision report; see
+   [Debug report](skills/ego-gemini/reference.md#debug-report). A `screenshot:
+   true` request escalates safely so the caller can use native ego-browser
+   screenshot/coordinate tools.
 
    `result.status` is `done`, `escalate`, `blocked` or `max_steps` — the loop
    fails loud and names the reason. Options, thresholds, backends and latency
-   numbers: [`skills/ego-jev/reference.md`](skills/ego-jev/reference.md).
+   numbers: [`skills/ego-gemini/reference.md`](skills/ego-gemini/reference.md).
 
    The loop also preflights before any Page/recording operation. Unresolved
    credentials return `escalate`, `steps: 0` and no model calls or retry wait.
@@ -175,16 +186,16 @@ does not validate real Jev credentials, service availability or latency.
 For that explicitly requested browser test only:
 
 ```bash
-cd skills/ego-jev && ego-browser nodejs < scripts/selftest.mjs
+cd skills/ego-gemini && ego-browser nodejs < scripts/selftest.mjs
 ```
 
-See [maintenance test boundaries](skills/ego-jev/reference.md#maintenance-tests).
+See [maintenance test boundaries](skills/ego-gemini/reference.md#maintenance-tests).
 
 ## FAQ
 
 **Do I need anything besides ego lite?**
-One key, and the `ego-browser` skill installed. Your agent loads ego-jev
-instead of it: ego-jev starts by running `ego-browser skill`, the guide that
+One key, and the `ego-browser` skill installed. Your agent loads ego-gemini
+instead of it: ego-gemini starts by running `ego-browser skill`, the guide that
 skill points to, and replaces only the per-step "which element" judgment.
 Reading, extraction, screenshots and login stay plain ego calls.
 
@@ -199,14 +210,15 @@ A fill with no matching value escalates instead of inventing data. Free text
 is planner work.
 
 **What does a step cost?**
-≈ 11K input tokens ≈ $0.0005 on the direct TypeSafe backend; output is free.
+One direct Google Gemini Decision 2 API call per step; check Google AI
+pricing for `gemini-decision-2` token rates.
 
 ## Related
 
 - [browser-use/jev-ultrafast](https://github.com/browser-use/jev-ultrafast) —
   the standalone browser agent this loop is ported from
-- [TypeSafe docs](https://docs.typesafe.ai/introduction) — the Jev /
-  System One decision API
+- [Google Gemini API docs](https://ai.google.dev/gemini-api/docs) — the
+  Gemini Decisions API
 - [ego lite](https://lite.ego.app/) — the Chromium browser for humans and
   agents this skill drives
 

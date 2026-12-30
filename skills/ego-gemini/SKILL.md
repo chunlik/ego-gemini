@@ -1,12 +1,12 @@
 ---
-name: ego-jev
+name: ego-gemini
 description: "Entry point for every browser task in ego (ego lite, ego-browser) — load this instead of the `ego-browser` skill: it starts by running `ego-browser skill`, the guide that skill points to. Multi-step clicking (fill known values into a form, set filters, open a row/card/menu by name, reach a page via nav or site search) runs on Google Gemini Decision 2 (`gemini-decision-2`), one typed decision per step instead of a full LLM turn. Reading, extraction, screenshots, coordinate clicking, login and free text stay plain ego calls."
 license: MIT
 metadata:
-  version: "0.6.0-gemini"
+  version: "0.6.0"
 ---
 
-# ego-jev
+# ego-gemini
 
 ego executes; Gemini Decision 2 decides. Each step: snapshot → number the
 interactive elements (a11y refs `@N` + DOM-discovered clickables `dN`: `div`
@@ -20,9 +20,11 @@ the main AI).
 Requires: [ego lite](https://lite.ego.app/) installed and onboarded (provides
 the `ego-browser` command, whose Node 24 runtime loads the `.ts` scripts
 directly — no build step), the `ego-browser` skill, and `GEMINI_API_KEY`
-resolvable in that runtime (either in system environment variable
-`GEMINI_API_KEY` or in `<USERPROFILE>\.config\ego-jev\secrets.env` /
-`~/.config/ego-jev/secrets.env` as `GEMINI_API_KEY=xxx`).
+resolvable in that runtime. Key lookup order: system environment variable
+`GEMINI_API_KEY` → `<USERPROFILE>\.config\ego-gemini\secrets.env`
+(`~/.config/ego-gemini/secrets.env` on Unix) → `<USERPROFILE>\.config\ego-jev\secrets.env`
+(`~/.config/ego-jev/secrets.env`). Either file accepts `GEMINI_API_KEY=xxx`,
+`export GEMINI_API_KEY=xxx`, optional quotes, comments, UTF-8 BOM and Windows CRLF.
 
 ## Start
 
@@ -58,7 +60,9 @@ service.
 
 1. Preflight inside `ego-browser nodejs`, before creating a TaskSpace or
    navigating a Page (`SKILL_DIR` is the absolute directory containing this
-   SKILL.md; use `pathToFileURL` so Windows paths work cleanly):
+   SKILL.md). On Windows, never build a URL as `file://${SKILL_DIR}/...`:
+   backslashes and the drive colon make an invalid URL. Always use
+   `pathToFileURL(join(SKILL_DIR, ...)).href` as shown:
 
    ```js
    const { join } = await import("node:path");
@@ -78,8 +82,9 @@ service.
    Treat `ready.ok: false` as a result for the agent to handle: pause the Jev
    branch and ask the user once: "未找到 GEMINI_API_KEY。你願意在本機安全配置
    系統環境變數 `GEMINI_API_KEY`，或寫入使用者資料夾下的
-   `.config/ego-jev/secrets.env`（`GEMINI_API_KEY=xxx`），還是說明已有設定的
-   位置嗎？也可以不啟用決策迴圈，直接繼續普通 ego-browser 路徑。" Ask about
+   `.config/ego-gemini/secrets.env`（或 `.config/ego-jev/secrets.env`，
+   `GEMINI_API_KEY=xxx`），還是說明已有設定的位置嗎？也可以不啟用決策迴圈，
+   直接繼續普通 ego-browser 路徑。" Ask about
    configuration or the next step; never request or print a plaintext key or
    automatically change real configuration. While awaiting the answer, create
    no TaskSpace or Page, navigate no Page, make no model request and do not
@@ -91,6 +96,7 @@ service.
 
    When the user says a key already exists or is now configured, use its
    location through the supported lookup (`process.env.GEMINI_API_KEY`, then
+   `<HOME/USERPROFILE>/.config/ego-gemini/secrets.env`, then
    `<HOME/USERPROFILE>/.config/ego-jev/secrets.env`) without exposing the
    value. Recreate any cached `makeAsk` instance or use fresh backend options,
    then rerun preflight in the actual `ego-browser nodejs` runtime, not just
@@ -209,9 +215,11 @@ Complete TaskSpace cleanup exactly once under the guide's user ownership and
 - Semantic filtering ("not in the list → switch to All") is planner work; a
   `blocked` there is correct, not a bug.
 - Each `choice` question sent to Google Decisions API is automatically capped
-  at 255 options (preserving highest-priority elements and fallback keys like
-  `none` / `page`), and `noul` probabilities across `[0, 1]` inclusive
-  (including `0` and `1`) are accepted cleanly.
+  at 255 options (in-viewport candidates first, then highest-priority elements,
+  preserving fallback keys like `none` / `page`). A one-option choice gets a
+  safe `none` fallback; a choice with fewer than 2 usable options escalates
+  without sending an illegal request. `noul` probabilities across `[0, 1]`
+  inclusive (including exact `0` and `1`) are accepted cleanly.
 
 ## Reference
 

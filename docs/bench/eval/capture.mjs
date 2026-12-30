@@ -11,12 +11,12 @@
 // may shift, so re-check `expect` against the new page.json.
 const HERE = new URL(".", import.meta.url).pathname;
 const fs = await import("node:fs/promises");
-const { runJevLoop } = await import(`file://${HERE}../../../skills/ego-jev/scripts/jev-loop.ts`);
+const { runJevLoop } = await import(`file://${HERE}../../../skills/ego-gemini/scripts/jev-loop.ts`);
 const { evaluateKind } = await import(`file://${HERE}replay.mjs`);
 const { CASES } = await import(`file://${HERE}cases.mjs`);
 
 const only = globalThis.EVAL_ONLY;
-const task = await taskSpace("ego-jev eval capture");
+const task = await taskSpace("ego-gemini eval capture");
 console.log({ spaceId: task.spaceId });
 const page = task.page("p1");
 try {

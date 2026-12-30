@@ -25,6 +25,8 @@ export interface Candidate {
   xy?: { x: number; y: number };
   /** Viewport CSS-pixel bounding box, collected only in screenshot mode. */
   bounds?: { x: number; y: number; w: number; h: number };
+  /** True when the element's box intersects the current viewport (DOM items). */
+  inViewport?: boolean;
 }
 
 export interface DomItem {
@@ -34,6 +36,7 @@ export interface DomItem {
   name: string;
   xy?: { x: number; y: number };
   rect?: { x: number; y: number; w: number; h: number };
+  inViewport?: boolean;
 }
 
 interface SnapNode {
@@ -345,6 +348,9 @@ export async function collectDomInteractives(page: Page, snapshotCss: string[] =
             role: el.getAttribute("role") || "",
             name,
             rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+            inViewport: inFrame
+              ? r.bottom > 0 && r.top < frameH
+              : r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth,
           };
           if (inFrame) item.xy = { x: ox + r.x + r.width / 2, y: oy + r.y + r.height / 2 };
           else el.setAttribute(attr, String(item.idx));
@@ -453,29 +459,48 @@ function elementLine(c: Pick<Candidate, "role" | "name" | "context" | "options" 
 }
 
 export function buildQuestions(candidates: Candidate[], values: Values, opts: { screenshot?: boolean; view?: { w: number; h: number } } = {}): Questions {
-  const targetable = candidates.filter((c) => c.actionable);
+  const inView = (c: Candidate) => {
+    if (c.inViewport === false) return false;
+    if (opts.view && c.bounds) {
+      return c.bounds.x + c.bounds.w > 0 && c.bounds.y + c.bounds.h > 0 &&
+        c.bounds.x < opts.view.w && c.bounds.y < opts.view.h;
+    }
+    return true;
+  };
+  // Stable partition: in-viewport candidates keep priority before the 255
+  // option cap (Google rejects choice questions outside 2..255 options).
+  const viewportFirst = (list: Candidate[]) => [
+    ...list.filter(inView),
+    ...list.filter((c) => !inView(c)),
+  ];
+  const targetable = viewportFirst(candidates.filter((c) => c.actionable));
   const line = (c: Candidate) => elementLine(c, opts.view);
-  const elCriteria = Object.fromEntries(
-    targetable.map((c) => [String(c.ref), line(c)]),
-  );
-  elCriteria.none = "no offered element fits";
+  // Pick at most 255 entries *before* building the criteria object: JS
+  // enumerates integer-like keys in ascending order, so capping Object.entries
+  // later would lose the viewport-first priority for refs 1..N.
+  const criteriaFor = (list: Candidate[], fallback: Record<string, string>) => {
+    const limit = Math.max(0, MAX_CHOICE_OPTIONS - Object.keys(fallback).length);
+    return {
+      ...Object.fromEntries(list.slice(0, limit).map((c) => [String(c.ref), line(c)])),
+      ...fallback,
+    };
+  };
+  const noneFallback = { none: "no offered element fits" };
+  const elCriteria = criteriaFor(targetable, noneFallback);
   // Per-op heads: latency scales with payload, and repeating 120 elements
   // in every head doubles it. Fall back to the full list when the role
   // filter finds nothing so odd widgets still get offered.
   const headFor = (re: RegExp) => {
     const sub = targetable.filter((c) => re.test(c.role));
     if (!sub.length) return elCriteria;
-    const o = Object.fromEntries(sub.map((c) => [String(c.ref), line(c)]));
-    o.none = "no offered element fits";
-    return o;
+    return criteriaFor(sub, noneFallback);
   };
   const fillCriteria = headFor(/textbox|searchbox|combobox|spinbutton|^dom:(input|textarea)$/);
   const selectCriteria = headFor(/combobox|listbox|^dom:select$/);
   // Scroll may target any ref'd node — containers included — plus the window.
-  const scrollCriteria = Object.fromEntries(
-    candidates.map((c) => [String(c.ref), line(c)]),
-  );
-  scrollCriteria.page = "scroll the whole window down to reveal more content";
+  const scrollCriteria = criteriaFor(viewportFirst(candidates), {
+    page: "scroll the whole window down to reveal more content",
+  });
 
   const questions: Questions = {
     op: { type: "choice", instructions: INSTRUCTIONS.op, criteria: opts.screenshot ? { ...OPS, click: CLICK_LOCATE } : OPS },
@@ -483,7 +508,10 @@ export function buildQuestions(candidates: Candidate[], values: Values, opts: { 
       type: "choice",
       instructions: opts.screenshot ? INSTRUCTIONS.target_click_locate : INSTRUCTIONS.target_click,
       criteria: opts.screenshot
-        ? { ...elCriteria, unlabeled: "the next click is on something the offered ids cannot name — canvas cell, map pin, icon glyph, image region" }
+        ? criteriaFor(targetable, {
+            none: "no offered element fits",
+            unlabeled: "the next click is on something the offered ids cannot name — canvas cell, map pin, icon glyph, image region",
+          })
         : elCriteria,
     },
     target_fill: { type: "choice", instructions: INSTRUCTIONS.target_fill, criteria: fillCriteria },
@@ -506,7 +534,7 @@ export function buildQuestions(candidates: Candidate[], values: Values, opts: { 
       type: "choice",
       instructions: INSTRUCTIONS.value_key,
       criteria: Object.fromEntries(
-        keys.map((k) => [k, values[k]?.hint || k]),
+        keys.slice(0, MAX_CHOICE_OPTIONS).map((k) => [k, values[k]?.hint || k]),
       ),
     };
   }
@@ -539,18 +567,34 @@ const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
 const GEMINI_DECISIONS_PATH = "/v1beta/decisions";
 const GEMINI_MODEL = "gemini-decision-2";
 const GEMINI_KEY_ENV = "GEMINI_API_KEY";
-const SECRETS_RELATIVE_PARTS = [".config", "ego-jev", "secrets.env"] as const;
+const SECRETS_RELATIVE_PARTS_LIST = [
+  [".config", "ego-gemini", "secrets.env"],
+  [".config", "ego-jev", "secrets.env"],
+] as const;
 const MAX_CHOICE_OPTIONS = 255;
 const RESERVED_CHOICE_KEYS = new Set(["none", "page", "unlabeled"]);
 
-// Resolve user home directory reliably on Windows (USERPROFILE / HOMEDRIVE+HOMEPATH)
-// and POSIX (HOME), falling back to os.homedir().
+// Resolve the user's home directory using Node's os.homedir() (correct on
+// Windows C:\Users\<name> and POSIX), with env overrides for test runtimes
+// and unusual launchers. A POSIX-style HOME on Windows is ignored in favour
+// of os.homedir() so Windows paths stay native.
 function resolveHomeDir(): string {
-  const fromEnv = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
-  if (fromEnv) return fromEnv;
-  if (process.env.HOMEDRIVE && process.env.HOMEPATH) {
-    return `${process.env.HOMEDRIVE}${process.env.HOMEPATH}`;
+  if (process.platform === "win32") {
+    const profile = process.env.USERPROFILE?.trim();
+    if (profile) return profile;
+    const home = process.env.HOME?.trim();
+    if (home && /^[A-Za-z]:[\\/]/.test(home)) return home;
+    try {
+      const h = homedir();
+      if (h) return h;
+    } catch {}
+    if (process.env.HOMEDRIVE && process.env.HOMEPATH) {
+      return `${process.env.HOMEDRIVE}${process.env.HOMEPATH}`;
+    }
+    return "";
   }
+  const home = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
+  if (home) return home;
   try {
     return homedir() || "";
   } catch {
@@ -558,8 +602,8 @@ function resolveHomeDir(): string {
   }
 }
 
-function secretsFilePath(home: string): string {
-  return join(home, ...SECRETS_RELATIVE_PARTS);
+function secretsFilePaths(home: string): string[] {
+  return SECRETS_RELATIVE_PARTS_LIST.map((parts) => join(home, ...parts));
 }
 
 // Parse KEY=value lines from secrets.env, tolerating UTF-8 BOM, Windows CRLF,
@@ -588,6 +632,7 @@ function parseEnvKey(text: string, name: string): string | null {
 }
 
 // Key resolution order: explicit opts.apiKey -> process.env.GEMINI_API_KEY
+// -> <user home>/.config/ego-gemini/secrets.env
 // -> <user home>/.config/ego-jev/secrets.env.
 async function resolveKey(envNames: string[], opts: { apiKey?: string } = {}): Promise<string | null> {
   if (opts.apiKey !== undefined) return opts.apiKey.trim() || null;
@@ -595,15 +640,17 @@ async function resolveKey(envNames: string[], opts: { apiKey?: string } = {}): P
   const home = resolveHomeDir();
   if (!home) return null;
   const fs = await import("node:fs/promises");
-  let text: string;
-  try {
-    text = await fs.readFile(secretsFilePath(home), "utf8");
-  } catch {
-    return null;
-  }
-  for (const n of envNames) {
-    const val = parseEnvKey(text, n);
-    if (val) return val;
+  for (const file of secretsFilePaths(home)) {
+    let text: string;
+    try {
+      text = await fs.readFile(file, "utf8");
+    } catch {
+      continue;
+    }
+    for (const n of envNames) {
+      const val = parseEnvKey(text, n);
+      if (val) return val;
+    }
   }
   return null;
 }
@@ -612,14 +659,15 @@ class MissingCredentialError extends Error {
   readonly code = "JEV_MISSING_CREDENTIALS";
   constructor(opts: { apiKey?: string } = {}) {
     const home = resolveHomeDir() || "unset";
-    const file = home !== "unset" ? secretsFilePath(home) : "~/.config/ego-jev/secrets.env";
+    const display = "~/.config/ego-gemini/secrets.env or ~/.config/ego-jev/secrets.env";
+    const files = home !== "unset" ? secretsFilePaths(home).join(", ") : display;
     const reason =
       opts.apiKey !== undefined
         ? `An explicit apiKey for gemini is blank. Environment variables and files were not checked (HOME=${home}); ` +
-          `pass a non-empty apiKey, or omit it and set ${GEMINI_KEY_ENV}=<key> in process.env or ~/.config/ego-jev/secrets.env (${file}).`
-        : `${GEMINI_KEY_ENV} is not set. Checked process.env.${GEMINI_KEY_ENV}, then ~/.config/ego-jev/secrets.env (${file}, HOME=${home}); ` +
+          `pass a non-empty apiKey, or omit it and set ${GEMINI_KEY_ENV}=<key> in process.env or ${display} (${files}).`
+        : `${GEMINI_KEY_ENV} is not set. Checked process.env.${GEMINI_KEY_ENV}, then ${display} (${files}, HOME=${home}); ` +
           "shell exports may not reach the ego-browser nodejs runtime. " +
-          `Set ${GEMINI_KEY_ENV}=<key> in the system environment or in ${file}, or pass apiKey.`;
+          `Set ${GEMINI_KEY_ENV}=<key> in the system environment or in either secrets.env file, or pass apiKey.`;
     super(`${reason} Re-run preflightJev in ego-browser nodejs.`);
     this.name = "MissingCredentialError";
   }
@@ -627,9 +675,17 @@ class MissingCredentialError extends Error {
 
 class UnsupportedFeatureError extends Error {
   readonly code = "JEV_UNSUPPORTED_SCREENSHOT";
-  constructor(detail = "screenshot / Box locate is not supported by direct Gemini Decision 2; escalating to planner") {
+  constructor(detail = "screenshot / Box locate is not supported by direct Gemini Decision 2; escalating to planner — use native ego-browser tools for screenshot/coordinate tasks") {
     super(detail);
     this.name = "UnsupportedFeatureError";
+  }
+}
+
+class InvalidChoiceError extends Error {
+  readonly code = "JEV_INVALID_CHOICE";
+  constructor(questionKey: string) {
+    super(`gemini decisions: choice question "${questionKey}" needs at least 2 options; escalating to planner`);
+    this.name = "InvalidChoiceError";
   }
 }
 
@@ -647,16 +703,18 @@ export async function preflightJev(opts: BackendOptions & { ask?: Ask } = {}): P
 export const ASK_META = Symbol("ask-meta");
 
 // Safeguard 1: Gemini Decisions API allows 2..255 options per choice question.
-// Keep the highest-priority leading options while preserving fallback keys
-// ("none", "page", "unlabeled") when present.
-function capChoiceCriteria(criteria: Record<string, string>): Record<string, string> {
+// Keep the highest-priority leading options (buildQuestions puts in-viewport
+// candidates first) while preserving fallback keys ("none", "page", "unlabeled").
+// One option gets a safe "none" fallback; zero / unrescuable options throw before
+// fetch instead of sending an invalid request.
+function capChoiceCriteria(questionKey: string, criteria: Record<string, string>): Record<string, string> {
   const entries = Object.entries(criteria);
-  if (entries.length <= MAX_CHOICE_OPTIONS) {
-    if (entries.length === 1 && !("none" in criteria)) {
-      return { ...criteria, none: "no offered option fits" };
-    }
-    return criteria;
+  if (entries.length === 0) throw new InvalidChoiceError(questionKey);
+  if (entries.length === 1) {
+    if (RESERVED_CHOICE_KEYS.has(entries[0]![0])) throw new InvalidChoiceError(questionKey);
+    return { ...criteria, none: "no offered element fits" };
   }
+  if (entries.length <= MAX_CHOICE_OPTIONS) return criteria;
   const reserved = entries.filter(([k]) => RESERVED_CHOICE_KEYS.has(k));
   const regular = entries.filter(([k]) => !RESERVED_CHOICE_KEYS.has(k));
   const limit = Math.max(0, MAX_CHOICE_OPTIONS - reserved.length);
@@ -681,7 +739,7 @@ function sanitizeQuestionsForGemini(questions: Questions): Record<string, Record
       out[key] = {
         type: "choice",
         instructions: q.instructions,
-        criteria: capChoiceCriteria(q.criteria ?? {}),
+        criteria: capChoiceCriteria(key, q.criteria ?? {}),
       };
     } else if (q.type === "noul" || q.type === "boolean") {
       out[key] = {
@@ -762,21 +820,28 @@ export async function askGemini(
   const base = (opts.baseUrl ?? GEMINI_BASE_URL).replace(/\/+$/, "");
   const endpoint = base.endsWith(GEMINI_DECISIONS_PATH) ? base : `${base}${GEMINI_DECISIONS_PATH}`;
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "x-goog-api-key": apiKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: GEMINI_MODEL,
-      input: JSON.stringify(state),
-      questions: sanitizedQuestions,
-    }),
-    signal: AbortSignal.timeout(opts.timeout ?? 15000),
-  });
+  const scrub = (text: string) => (apiKey ? text.split(apiKey).join("[redacted]") : text);
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: GEMINI_MODEL,
+        input: JSON.stringify(state),
+        questions: sanitizedQuestions,
+      }),
+      signal: AbortSignal.timeout(opts.timeout ?? 15000),
+    });
+  } catch (err) {
+    throw new Error(scrub(`gemini decisions request failed: ${errMsg(err)}`));
+  }
   if (!res.ok) {
-    throw new Error(`gemini decisions ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const text = await res.text().catch(() => "");
+    throw new Error(scrub(`gemini decisions ${res.status}: ${text.slice(0, 300)}`));
   }
   const json = await res.json();
   const answers = normalizeGeminiAnswers(json.answers);
@@ -1082,6 +1147,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
       } catch {}
       const domCands: Candidate[] = dom.map((d) => ({
         ref: `d${d.idx}`, domIdx: d.idx, xy: d.xy, bounds: d.rect,
+        inViewport: d.inViewport,
         role: `dom:${d.role || d.tag}`, name: d.name,
         context: "", actionable: true,
       }));
@@ -1240,7 +1306,7 @@ export async function runJevLoop(page: Page, options: RunOptions): Promise<RunRe
     try {
       answers = await timedAsk(state, questions, "decide", shotAssets);
     } catch (askErr) {
-      if (askErr instanceof MissingCredentialError || askErr instanceof UnsupportedFeatureError) {
+      if (askErr instanceof MissingCredentialError || askErr instanceof UnsupportedFeatureError || askErr instanceof InvalidChoiceError) {
         return finish("escalate", askErr.message);
       }
       if (overDeadline(25)) return finish("escalate", deadlineReason);
