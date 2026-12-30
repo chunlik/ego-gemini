@@ -37,7 +37,7 @@ skillshare sync -g
 ## 可選發佈素材
 
 - GitHub Social Preview、Release notes、skills.sh listing。
-- `docs/banner.svg` 與 `docs/promo/` 的圖像素材；較舊的 raster 圖檔可能仍
+- `docs/banner-ego-gemini.svg` 與 `docs/promo/` 的圖像素材；較舊的 raster 圖檔可能仍
   保留上游時期的視覺文字，對外使用前請先重新匯出或更新。
 - 技術文章與社群貼文請以目前 Gemini 後端、安全界線與可重現步驟為準，
   不引用舊 TypeSafe 的 0.4 秒宣稱作為本 fork 效能承諾。

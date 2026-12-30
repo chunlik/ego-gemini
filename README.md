@@ -1,25 +1,26 @@
-<img src="docs/banner.svg" alt="ego-gemini · ego lite × Google Gemini Decision 2" width="100%" />
+<img src="docs/banner-ego-gemini.svg" alt="ego-gemini · ego lite × Google Gemini Decision 2" width="100%" />
 
 # ego-gemini
 
-[![skills.sh](https://skills.sh/b/chunlik/ego-gemini)](https://skills.sh/chunlik/ego-gemini)
-[![release](https://img.shields.io/github/v/release/chunlik/ego-gemini)](https://github.com/chunlik/ego-gemini/releases)
-[![license](https://img.shields.io/github/license/chunlik/ego-gemini)](LICENSE)
+**English** | [繁體中文](README.zh-TW.md)
 
-`ego-gemini` 是給 [ego lite](https://lite.ego.app/)（`ego-browser`）使用的開源 agent skill。它把多步瀏覽器操作（填表、選篩選器、開選單、依名稱找列／卡片／連結等）交給 Google **`gemini-decision-2` Decisions API**：每一步只呼叫一次 Google 官方 REST API，選出操作與目標，再由 ego 執行。讀取、擷取、截圖、登入與自由文字仍由原本的 ego-browser 工具處理。
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Backend: Gemini Decision 2](https://img.shields.io/badge/backend-gemini--decision--2-4285F4.svg)](https://ai.google.dev/gemini-api/docs)
 
-- 直連 Google Gemini Decisions API，支援 Google AI Studio 提供的 API 金鑰與免費額度（實際模型、額度與計費依 Google 官方為準）。
-- 不經過 TypeSafe、ZenMux 或任何第三方聚合平台。
-- 不新增 runtime 外部依賴，直接使用 Node 內建 `fetch`。
+`ego-gemini` is an open-source agent skill for [ego lite](https://lite.ego.app/) (`ego-browser`). It hands multi-step browser work — filling forms, choosing filters, opening menus, and finding rows, cards, or links by name — to Google's **`gemini-decision-2` Decisions API**: one direct call to Google's official REST API per step selects the operation and target, and ego executes it. Reading, extraction, screenshots, login, and free text remain plain ego-browser calls.
 
-## 運作方式
+- Calls Google's Gemini Decisions API directly, with support for a Google AI Studio API key and free-tier quota (actual model availability, quota, and billing follow Google's official terms).
+- No TypeSafe, ZenMux, or other third-party aggregator in the path.
+- No new runtime dependencies; it uses Node's built-in `fetch`.
 
-ego 執行，Google Gemini Decision 2 決策。每一步：
+## How It Works
 
-1. 透過 ego-browser 取得頁面 snapshot。
-2. 將可互動元素編號：a11y refs（`@N`）加上 DOM 偵測到的 `dN` 元素。
-3. 直接呼叫 `POST https://generativelanguage.googleapis.com/v1beta/decisions`，帶上 `model: "gemini-decision-2"` 與 `x-goog-api-key`。
-4. 以一次決策同時選出操作與目標，再由 ego 點擊、填入或選取。
+ego executes; Google Gemini Decision 2 decides. Each step:
+
+1. ego-browser captures a page snapshot.
+2. Interactive elements are numbered: accessibility refs (`@N`) plus DOM-discovered `dN` elements.
+3. The loop calls `POST https://generativelanguage.googleapis.com/v1beta/decisions` directly with `model: "gemini-decision-2"` and `x-goog-api-key`.
+4. One decision chooses both the operation and its target; ego then clicks, fills, or selects.
 
 ```text
 @2  textbox   "Customer name"
@@ -27,58 +28,58 @@ ego 執行，Google Gemini Decision 2 決策。每一步：
 d1  div       "member card G18655"
 ```
 
-`dN` 偵測會補上 snapshot 常漏掉的 `div` 卡片、`cursor:pointer` 元件、iframe 與 shadow content。`done` 只是模型的主張，呼叫端傳入的 `verify` 才是成功依據。
+The `dN` detector fills in clickable `div` cards, `cursor:pointer` widgets, iframe content, and shadow content that snapshots often miss. `done` is only the model's claim; the caller's `verify` callback decides whether the goal was actually reached.
 
-## 致謝與來源（Credits / Upstream）
+## Credits / Upstream
 
-- 本專案 fork 自 [ZephyrDeng/ego-jev](https://github.com/ZephyrDeng/ego-jev)（作者 [ZephyrDeng](https://github.com/ZephyrDeng)）。我們保留了原本的 `ego(lite)` 瀏覽器控制迴圈、`dN` 元件偵測與安全升級（escalation）架構，並改裝為直連 Google Gemini Decision 2 的版本。
-- 原專案也向以下上游致謝，本 fork 一併保留：
-  - [browser-use/jev-ultrafast](https://github.com/browser-use/jev-ultrafast) — 這個逐步決策迴圈概念的上游專案。
-  - [ego lite](https://lite.ego.app/)（Citro Labs）— 本 skill 驅動的瀏覽器與 `ego-browser` 工具。
-- 原始 MIT 授權與 ZephyrDeng 的版權聲明完整保留在 [LICENSE](LICENSE)，衍生修改與致謝另見 [NOTICE](NOTICE)。
+- This project is a fork of [ZephyrDeng/ego-jev](https://github.com/ZephyrDeng/ego-jev) by [ZephyrDeng](https://github.com/ZephyrDeng). It retains the upstream `ego(lite)` browser-control loop, `dN` element detection, and safety-escalation architecture, adapted to call Google Gemini Decision 2 directly.
+- The original project's upstream acknowledgements are preserved here as well:
+  - [browser-use/jev-ultrafast](https://github.com/browser-use/jev-ultrafast) — the upstream project that inspired this step-by-step decision loop.
+  - [ego lite](https://lite.ego.app/) (Citro Labs) — the browser and `ego-browser` tooling this skill drives.
+- The original MIT license and ZephyrDeng copyright notice are preserved unchanged in [LICENSE](LICENSE). Derivative modification details and credits are in [NOTICE](NOTICE).
 
-## 與上游 ego-jev 的主要差異
+## Key Differences from Upstream ego-jev
 
-| 項目 | 本 fork `ego-gemini` |
+| Area | This fork (`ego-gemini`) |
 | --- | --- |
-| 決策後端 | 直接呼叫 Google REST API（`gemini-decision-2`），不經第三方聚合平台。 |
-| 依賴 | 使用 Node 內建 `fetch`，零新增外部依賴。 |
-| 選項上限 | 選擇題超過 255 個選項時，優先保留視窗內候選，再保留高優先順序選項，並保留 `none` / `page` / `unlabeled` fallback。 |
-| `noul` 邊界 | 相容完整閉區間 `[0, 1]`，包含精確的 `0` 與 `1`，不產生 NaN 或邊界錯誤。 |
-|截圖／Box locate | 直連 API 沒有 Box 座標定位格式；`screenshot: true` 會安全降級為 `escalate`，交由呼叫端 AI 用原生 ego-browser 工具處理。 |
-| Windows 設定檔 | 以 `os.homedir()` 與 `path.join()` 組合路徑，完整支援 Windows 路徑、UTF-8 BOM、CRLF、註解、引號與 `export GEMINI_API_KEY=...`。 |
-| 金鑰相容性 | 主要讀取 `GEMINI_API_KEY` 與 `.config/ego-gemini/secrets.env`；舊 `.config/ego-jev/secrets.env` 只保留為相容 fallback。 |
+| Decision backend | Calls Google's REST API directly (`gemini-decision-2`), with no third-party aggregator. |
+| Dependencies | Uses Node's built-in `fetch`; zero new external runtime dependencies. |
+| Option cap | When a choice has more than 255 options, in-viewport candidates are kept first, then higher-priority leading options, while preserving `none` / `page` / `unlabeled` fallbacks. |
+| `noul` bounds | Handles the full inclusive `[0, 1]` range, including exact `0` and `1`, without NaN or boundary errors. |
+| Screenshot / Box locate | The direct API has no Box coordinate-locate format; `screenshot: true` safely downgrades to `escalate` so the caller AI can use native ego-browser tools. |
+| Windows config files | Paths are built with `os.homedir()` and `path.join()`, with full support for Windows paths, UTF-8 BOM, CRLF, comments, quotes, and `export GEMINI_API_KEY=...`. |
+| Key compatibility | Reads `GEMINI_API_KEY` and `.config/ego-gemini/secrets.env` as primary sources; the old `.config/ego-jev/secrets.env` remains only as a compatibility fallback. |
 
-## 快速安裝與設定
+## Quick Start
 
-### 1. 前置需求
+### 1. Prerequisites
 
-- 已安裝並完成 [ego lite](https://lite.ego.app/) 的初始設定（提供 `ego-browser` 指令與 `ego-browser` skill）。
-- 一組 Google AI Studio 的 Gemini API 金鑰。可在 [Google AI Studio API keys](https://aistudio.google.com/app/apikey) 建立；請勿把金鑰提交到版本控制或貼到聊天中。
+- [ego lite](https://lite.ego.app/) installed and onboarded (provides the `ego-browser` command and the `ego-browser` skill).
+- A Google AI Studio Gemini API key. Create one at [Google AI Studio API keys](https://aistudio.google.com/app/apikey). Never commit it to version control or paste it into chat.
 
-### 2. 安裝 skill
+### 2. Install the Skill
 
-擇一使用：
+Use any one of these methods:
 
 ```bash
-# 使用 skills CLI
+# skills CLI
 npx skills add chunlik/ego-gemini
 ```
 
 ```bash
-# 使用 GitHub CLI
+# GitHub CLI
 gh skill install chunlik/ego-gemini
 ```
 
 ```bash
-# 使用 skillshare（先安裝到全域來源，再同步到各 agent target）
+# skillshare (install into the global source, then sync to agent targets)
 skillshare install chunlik/ego-gemini -g
 skillshare sync -g
 ```
 
-### 3. 設定 `GEMINI_API_KEY`
+### 3. Configure `GEMINI_API_KEY`
 
-建議把金鑰放在使用者家目錄的 `.config/ego-gemini/secrets.env`。檔案只會被解析成簡單指派，不會被執行或 source。
+The recommended location is `.config/ego-gemini/secrets.env` under your home directory. The file is parsed as simple assignments and is never executed or sourced.
 
 **Windows PowerShell**
 
@@ -99,18 +100,18 @@ EOF
 chmod 600 ~/.config/ego-gemini/secrets.env
 ```
 
-也可以改用系統環境變數 `GEMINI_API_KEY`。金鑰查找順序（在實際執行請求的 `ego-browser nodejs` runtime 中檢查）：
+You can also set the `GEMINI_API_KEY` environment variable. Key lookup order, evaluated in the actual `ego-browser nodejs` runtime that makes the request:
 
-1. 明確傳入的 `opts.apiKey`
-2. 環境變數 `process.env.GEMINI_API_KEY`
+1. Explicit `opts.apiKey`
+2. Environment variable `process.env.GEMINI_API_KEY`
 3. `<home>/.config/ego-gemini/secrets.env`
-4. `<home>/.config/ego-jev/secrets.env`（僅相容上游舊設定）
+4. `<home>/.config/ego-jev/secrets.env` (compatibility fallback for the upstream layout only)
 
-兩個檔案都支援 UTF-8 BOM、Windows CRLF、註解、單／雙引號，以及 `GEMINI_API_KEY=...` 或 `export GEMINI_API_KEY=...`。空白環境變數會被略過；金鑰不會被印出，錯誤訊息中的金鑰會替換為 `[redacted]`。
+Both files accept UTF-8 BOM, Windows CRLF, comment lines, single or double quotes, and either `GEMINI_API_KEY=...` or `export GEMINI_API_KEY=...`. Blank environment values are skipped. Keys are never printed; any resolved key in backend error messages is replaced with `[redacted]`.
 
-### 4. 在瀏覽器工作前執行 preflight
+### 4. Run Preflight Before Browser Work
 
-在建立 TaskSpace 或導航 Page 之前，於 `ego-browser nodejs` runtime 內先檢查設定。`SKILL_DIR` 是包含 `SKILL.md` 的 skill 絕對目錄：
+Before creating a TaskSpace or navigating a Page, check configuration inside the `ego-browser nodejs` runtime. `SKILL_DIR` is the absolute directory containing `SKILL.md`:
 
 ```js
 const { join } = await import("node:path");
@@ -118,14 +119,14 @@ const { pathToFileURL } = await import("node:url");
 const { preflightJev } = await import(
   pathToFileURL(join(SKILL_DIR, "scripts", "jev-loop.ts")).href
 );
-const backendOptions = {}; // 若任務有指定的後端選項，沿用同一份
+const backendOptions = {}; // reuse any backend options supplied by the task
 const ready = await preflightJev(backendOptions);
 console.log({ ...ready, next: ready.ok ? "continue_jev" : "pause_jev" });
 ```
 
-`preflightJev` 只會回傳是否可解析到憑證與後端名稱，不會發出模型請求，也不會暴露金鑰。若 `ready.ok === false`，請暫停決策迴圈並只問使用者一次是否要設定 `GEMINI_API_KEY`、指出既有設定位置，或改用一般 ego-browser 流程；等待回答時不要建立 TaskSpace、導航、重試或輪詢。
+`preflightJev` only reports whether credentials resolve and which backend is selected. It sends no model request and never exposes the key. If `ready.ok === false`, pause the loop and ask the user once whether they want to configure `GEMINI_API_KEY`, identify an existing configuration location, or continue with plain ego-browser for the same goal. While waiting, do not create a TaskSpace, navigate, retry, or poll.
 
-### 5. 呼叫決策迴圈
+### 5. Run the Decision Loop
 
 ```js
 const { join } = await import("node:path");
@@ -141,49 +142,49 @@ const result = await runJevLoop(page, {
 });
 ```
 
-- `result.status` 可能是 `done`、`escalate`、`blocked` 或 `max_steps`。
-- `record: true` 為 opt-in，只記錄網路請求與 cookie 中繼資料；第一次迴圈前先詢問使用者一次。
-- `debugDir: "/abs/dir"` 為 opt-in，會產生本機的 `report.html` 與每步截圖／候選框；`debugDir` 截圖只留在本機，不會送給 Gemini。
-- 完整選項、門檻與 timing 說明見 [skills/ego-gemini/reference.md](skills/ego-gemini/reference.md)。
+- `result.status` is one of `done`, `escalate`, `blocked`, or `max_steps`.
+- `record: true` is opt-in and records only network-request and cookie metadata. Ask the user once before the first loop of a task.
+- `debugDir: "/abs/dir"` is opt-in and writes a local `report.html` plus per-step screenshots and candidate overlays. `debugDir` screenshots stay local and are never sent to Gemini.
+- Full options, thresholds, and timing details are in [skills/ego-gemini/reference.md](skills/ego-gemini/reference.md).
 
-## 實戰安全界線
+## Practical Safety Boundaries
 
-- **不自動登入、付款、上傳、刪除或解 CAPTCHA。** 命中付款／刪除／上傳／確認等敏感字樣時會升級回報。
-- **不確定就 escalate。** 低信心、找不到目標、自由文字、重複操作、逾時、缺少金鑰或不支援的 `screenshot`／Box locate 都會交還控制權。
-- **不自動修改真實設定或要求明文金鑰。** 憑證只在使用者本機以安全方式設定；preflight 只回報可解析性，不驗證金鑰有效性或 Google 服務健康狀態。
-- **驗證才是完成依據。** 模型的 `done` 只是主張，呼叫端的 `verify` 或頁面實際狀態才算完成。
-- **記錄與除錯需明確同意。** `record` 預設關閉；`debugDir` 報告留在本機。
+- **No automatic login, payment, upload, deletion, or CAPTCHA solving.** Sensitive actions such as pay, delete, upload, or confirm escalate back to the user.
+- **Escalate when uncertain.** Low confidence, missing targets, free text, repeated actions, timeouts, missing keys, or unsupported `screenshot` / Box locate requests hand control back.
+- **Never auto-modify real configuration or request plaintext keys.** Credentials are configured locally by the user through a secure channel; preflight only checks resolvability, not key validity or Google service health.
+- **Verification decides completion.** The model's `done` is only a claim; the caller's `verify` or observed page state determines success.
+- **Recording and debugging require explicit consent.** `record` is off by default, and `debugDir` reports stay local.
 
-## 上游基準數據（Benchmark / Eval）
+## Upstream Benchmark Data (Benchmark / Eval)
 
-`docs/bench/` 保留的是**上游 ego-jev 原始基準數據**（TypeSafe Jev 時期的量測與錄製頁面），不是本 fork 直連 Google Gemini Decision 2 的實測結果。詳細數據、歷史指令與限制已標註於 [docs/bench/README.md](docs/bench/README.md)。本 fork 的實際延遲與成本會依 Google API、模型版本、配額與網路狀況而異。
+`docs/bench/` retains **upstream ego-jev original baseline data** from the TypeSafe Jev era, including latency measurements and recorded pages. It is not a measurement of this fork's direct Google Gemini Decision 2 backend. Details, historical commands, and limitations are documented in [docs/bench/README.md](docs/bench/README.md). Actual latency and cost for this fork depend on Google's API, model version, quota, and network conditions.
 
-## Demo（上游 ego-jev 原始示範）
+## Demo (Upstream ego-jev Original Demo)
 
-以下動畫是上游 ego-jev 時期的原始示範，用來示意「snapshot → 編號互動元素 → 決策操作與目標 → ego 執行」的流程；本 fork 已把決策後端改為 Google Gemini Decision 2。
+The animation below is the original upstream ego-jev demo, illustrating the loop: snapshot → number interactive elements → decide operation and target → ego executes. This fork has replaced the decision backend with Google Gemini Decision 2.
 
 <img src="docs/demo.gif" alt="ego-gemini loop: snapshot, number elements, decide operation and target, ego fills and clicks" width="100%" />
 
-（[docs/demo.mp4](docs/demo.mp4) 為較高畫質版本。）
+([docs/demo.mp4](docs/demo.mp4) is a higher-quality version.)
 
 ## FAQ
 
-**需要第三方聚合平台嗎？**
-不需要。直接使用 Google AI Studio 的 `GEMINI_API_KEY` 呼叫官方 Gemini Decisions API。
+**Do I need a third-party aggregator?**
+No. Use a Google AI Studio `GEMINI_API_KEY` to call Google's official Gemini Decisions API directly.
 
-**除了 ego lite 還需要什麼？**
-已安裝的 `ego-browser` skill 與一組 `GEMINI_API_KEY`。ego-gemini 會先執行 `ego-browser skill` 取得使用指南，只取代逐步的「哪個元素」決策。
+**What else do I need besides ego lite?**
+The installed `ego-browser` skill and a `GEMINI_API_KEY`. ego-gemini starts by running `ego-browser skill` for the guide and replaces only the per-step "which element" decision.
 
-**會自動輸入自由文字嗎？**
-不會。只會填入 `values` 提供的值；找不到對應值時會 escalate，不會自行發明資料。自由文字屬於規劃端工作。
+**Will it type free text on its own?**
+No. It fills only values supplied in `values`; if no matching value exists, it escalates instead of inventing data. Free text belongs to the planner.
 
-**可以在其他瀏覽器使用嗎？**
-不行，它驅動的是 ego-browser 的 TaskSpace／Page API。若需要獨立瀏覽器 agent，可參考 [browser-use/jev-ultrafast](https://github.com/browser-use/jev-ultrafast)。
+**Does it work with browsers other than ego lite?**
+No. It drives ego-browser's TaskSpace/Page API. For a standalone browser agent with a similar loop, see [browser-use/jev-ultrafast](https://github.com/browser-use/jev-ultrafast).
 
-## 維護與測試
+## Maintenance and Tests
 
-`npm run typecheck` 與 `npm test` 是本地回歸檢查，使用 mocked Page／網路，不需要金鑰。內附的 `scripts/selftest.mjs` 需要真實 ego-browser 連線、會建立 TaskSpace 並造訪外部網站，僅在明確要求測試／示範時執行，詳見 [reference.md](skills/ego-gemini/reference.md#maintenance-tests)。
+`npm run typecheck` and `npm test` are local regression gates using mocked Pages/network and require no API key. The bundled `scripts/selftest.mjs` requires a real ego-browser connection, creates a TaskSpace, and visits an external site; run it only for an explicit test or demo request. See [reference.md](skills/ego-gemini/reference.md#maintenance-tests) for details.
 
 ## License
 
-[MIT](LICENSE)。原始著作權與授權聲明保留自上游 [ZephyrDeng/ego-jev](https://github.com/ZephyrDeng/ego-jev)，衍生修改與致謝見 [NOTICE](NOTICE)。
+[MIT](LICENSE). The original copyright and license notices are retained from upstream [ZephyrDeng/ego-jev](https://github.com/ZephyrDeng/ego-jev); derivative details and credits are in [NOTICE](NOTICE).
